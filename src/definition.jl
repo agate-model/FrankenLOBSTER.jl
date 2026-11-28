@@ -35,12 +35,13 @@ const FRANKENLOBSTER_COMPONENTS = (
 )
 default_components(::FrankenLOBSTERFamily) = FRANKENLOBSTER_COMPONENTS
 
+_temperature_factor(axis, q10) = Temperature(
+    Q10(axis); driver=:T, bindings=(; q10, reference_temperature=:reference_temperature),
+)
+
 const _P_GROWTH_FACTORS = (
     light=Light(Monod(); driver=:PAR, bindings=(half_saturation=:light_half_saturation,)),
-    temperature=Temperature(
-        Q10(:plankton); driver=:T,
-        bindings=(q10=:temperature_q10, reference_temperature=:reference_temperature),
-    ),
+    temperature=_temperature_factor(:plankton, :temperature_q10),
 )
 const _EXUDATE_PRODUCTS = Products(
     (dissolved=:dissolved_waste, inorganic=:inorganic_waste);
@@ -55,8 +56,13 @@ function _p_growth(resource, response)
     )
 end
 
-_n_mortality(plankton, rate) = Mortality(
-    QuadraticMortality(); plankton, bindings=(rate=rate,), products=Products(:solid_waste)
+_n_mortality(plankton, rate, q10, dissolved_fraction) = Mortality(
+    QuadraticMortality(); plankton, bindings=(; rate),
+    factors=(temperature=_temperature_factor(:plankton, q10),),
+    products=Products(
+        (dissolved=:dissolved_waste, solid=:solid_waste);
+        fractions=(dissolved=dissolved_fraction,),
+    ),
 )
 
 const FRANKENLOBSTER_PROCESSES = (
@@ -75,6 +81,7 @@ const FRANKENLOBSTER_PROCESSES = (
             substrate_preference=:bacterial_substrate_preference,
             assimilation=:bacterial_assimilation,
         ),
+        factors=(temperature=_temperature_factor(:consumer, :bacterial_uptake_q10),),
         unassimilated_products=:inorganic_waste,
     ),
     grazing_Z_on_living=Consumption(
@@ -83,6 +90,7 @@ const FRANKENLOBSTER_PROCESSES = (
             maximum_rate=:maximum_predation_rate, half_saturation=:grazing_half_saturation,
             palatability=:palatability_matrix, assimilation=:assimilation_matrix,
         ),
+        factors=(temperature=_temperature_factor(:consumer, :grazing_q10),),
         unassimilated_products=:solid_waste,
     ),
     excretion_Z=Mortality(
@@ -92,9 +100,18 @@ const FRANKENLOBSTER_PROCESSES = (
             fractions=(inorganic=:ammonium_fraction_of_zooplankton_excretion,),
         ),
     ),
-    mortality_P=_n_mortality(:P, :phytoplankton_mortality_rate),
-    mortality_Z=_n_mortality(:Z, :zooplankton_mortality_rate),
-    mortality_H=_n_mortality(:H, :bacterioplankton_mortality_rate),
+    mortality_P=_n_mortality(
+        :P, :phytoplankton_mortality_rate, :phytoplankton_mortality_q10,
+        :phytoplankton_mortality_dissolved_fraction,
+    ),
+    mortality_Z=_n_mortality(
+        :Z, :zooplankton_mortality_rate, :zooplankton_mortality_q10,
+        :zooplankton_mortality_dissolved_fraction,
+    ),
+    mortality_H=_n_mortality(
+        :H, :bacterioplankton_mortality_rate, :bacterioplankton_mortality_q10,
+        :bacterioplankton_mortality_dissolved_fraction,
+    ),
 )
 
 default_processes(::FrankenLOBSTERFamily) = FRANKENLOBSTER_PROCESSES
