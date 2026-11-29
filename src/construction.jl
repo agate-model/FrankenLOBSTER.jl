@@ -18,8 +18,9 @@ function _construction_inputs(;
     open_bottom::Bool=true,
 )
     family = FrankenLOBSTERFamily()
+    plankton_pfts = Construction.plankton_realization(family, size_structure)
     realization = (;
-        plankton_pfts=Construction.plankton_realization(family, size_structure),
+        plankton_pfts,
         parameter_overrides=parameters,
         setting_overrides=settings,
         sinking_tracers,

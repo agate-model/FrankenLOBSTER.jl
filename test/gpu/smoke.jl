@@ -1,4 +1,3 @@
-# Optional FrankenLOBSTER CUDA smoke test. Run in the test/gpu environment.
 using FrankenLOBSTER
 using CUDA
 using Test
@@ -26,6 +25,9 @@ using Oceananigans.Grids: Periodic, Bounded
         franken_sinking_rate = 0.2f0 / 86400f0
         plankton = FrankenLOBSTER.construct(;
             grid, scalar_type=Float32,
+            parameters=(bacterial_uptake_q10=1.5, grazing_q10=1.5,
+                        phytoplankton_mortality_q10=1.5,
+                        phytoplankton_mortality_dissolved_fraction=0.5),
             sinking_tracers=(P_1=franken_sinking_rate,), open_bottom=true,
         )
         @test plankton.runtime.parameters.palatability_matrix isa array_type(GPU())
@@ -53,7 +55,7 @@ using Oceananigans.Grids: Periodic, Bounded
             franken_model;
             NO₃=2f0, NH₄=0.2f0, DOM=0.1f0, sPOM=0.1f0, bPOM=0.1f0,
             P_1=0.02f0, P_2=0.01f0, Z_1=0.005f0, Z_2=0.005f0,
-            H_1=0.01f0, T=20f0,
+            H_1=0.01f0, T=25f0,
         )
         time_step!(franken_model, 60f0)
         @test franken_model.clock.iteration == 1

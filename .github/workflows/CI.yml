@@ -22,5 +22,14 @@ jobs:
         with:
           version: ${{ matrix.julia-version }}
       - uses: julia-actions/cache@v2
-      - name: Test against Agate development API
-        run: julia --project=. -e 'using Pkg; Pkg.add(url="https://github.com/agate-model/Agate.jl", rev="main"); Pkg.test()'
+      - name: Run tests
+        run: |
+          julia --project=. -e '
+            using Pkg, TOML
+            if VERSION < v"1.11"
+                source = TOML.parsefile("Project.toml")["sources"]["Agate"]
+                Pkg.add(url=source["url"], rev=source["rev"])
+            end
+            Pkg.instantiate()
+            Pkg.test()
+          '
