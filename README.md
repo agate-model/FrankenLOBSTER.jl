@@ -29,5 +29,14 @@ zooplankton SizeClasses (`Z`), and one heterotrophic bacterioplankton SizeClass
 (`H`). `size_structure`, `parameters`, `settings`, `sinking_tracers`, and
 `open_bottom` can be configured through `construct` and recorded in a recipe.
 
+`grazing_dissolved_fraction` controls the fraction of unassimilated grazing
+nitrogen routed to DOM; the balance enters particulate organic matter (POM).
+Linear and quadratic mortality share the dissolved fraction for each plankton
+group. Linear mortality rates (s⁻¹) and temperature responses are controlled by
+`phytoplankton_linear_mortality_rate`, `zooplankton_linear_mortality_rate`,
+`bacterioplankton_linear_mortality_rate`, and their corresponding
+`*_linear_mortality_q10` parameters. Linear rates and the dissolved grazing
+fraction default to zero; linear mortality Q10 values default to one.
+
 The [Agate documentation](https://agate-model.github.io/Agate.jl/dev/)
 contains the end-to-end FrankenLOBSTER/OceanBioME tutorial.
