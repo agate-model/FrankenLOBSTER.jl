@@ -1,31 +1,10 @@
 import Agate.Construction
 import Agate.Integrations
-using Agate.Components: canonicalize_diameters
 
 function Integrations.npd_configuration(::FrankenLOBSTERFamily, _runtime)
     return (;
         nutrient_tracers=(:NO₃, :NH₄), consumed_detritus=(:DOM,), dependencies=(:T,),
     )
-end
-
-# Agate stores participant-indexed parameters as vectors. Expand a uniform Q10
-# override once, using the canonical PFT realization (also captured in recipes).
-function _temperature_overrides(parameters, plankton_pfts)
-    for (name, group) in pairs((
-        bacterial_uptake_q10=:H, grazing_q10=:Z,
-        phytoplankton_mortality_q10=:P, zooplankton_mortality_q10=:Z,
-        bacterioplankton_mortality_q10=:H,
-    ))
-        hasproperty(parameters, name) || continue
-        value = getproperty(parameters, name)
-        value isa Real && !(value isa Bool) || continue
-        n = sum(
-            spec -> isnothing(spec) ? 1 : canonicalize_diameters(spec).n,
-            values(getproperty(plankton_pfts, group)),
-        )
-        parameters = merge(parameters, NamedTuple{(name,)}((fill(value, n),)))
-    end
-    return parameters
 end
 
 function _construction_inputs(;
@@ -42,7 +21,7 @@ function _construction_inputs(;
     plankton_pfts = Construction.plankton_realization(family, size_structure)
     realization = (;
         plankton_pfts,
-        parameter_overrides=_temperature_overrides(parameters, plankton_pfts),
+        parameter_overrides=parameters,
         setting_overrides=settings,
         sinking_tracers,
         open_bottom,
