@@ -29,22 +29,26 @@ const _CONTROLLED = (
     ammonia_half_saturation=(P_1=1.0, P_2=1.0), nitrate_ammonia_inhibition=0.1,
     light_half_saturation=(P_1=1.0, P_2=1.0),
     temperature_q10=(P_1=2.0, P_2=2.0), reference_temperature=20.0,
-    phytoplankton_mortality_rate=(P_1=0.0, P_2=0.0), maximum_predation_rate=(Z_1=0.0, Z_2=0.0),
-    zooplankton_excretion_rate=(Z_1=1.0, Z_2=1.0), zooplankton_mortality_rate=(Z_1=0.0, Z_2=0.0),
+    phytoplankton_mortality_rate=(P_1=0.0, P_2=0.0),
+    zooplankton_mortality_rate=(Z_1=0.0, Z_2=0.0),
     bacterial_maximum_uptake_rate=(H_1=2.0,), bacterial_dom_half_saturation=reshape([1.0], 1, 1),
     bacterial_substrate_preference=reshape([1.0], 1, 1), bacterial_assimilation=reshape([0.25], 1, 1),
     bacterioplankton_mortality_rate=(H_1=0.0,),
 )
 
-function _controlled(; parameters=(;))
-    plankton = FrankenLOBSTER.construct(; grid=_GRID, parameters=merge(_CONTROLLED, parameters))
+function _controlled(; parameters=(;), grazing=:saturating, kP=0.0, nitrification_rate=0.0)
+    rate = grazing === :linear ? (linear_grazing_rate=0.0,) : (maximum_predation_rate=0.0,)
+    plankton = FrankenLOBSTER.construct(;
+        grid=_GRID, grazing, parameters=merge(_CONTROLLED, rate, parameters), open_bottom=false,
+    )
     detritus = DissolvedParticulate(
         _GRID; dissolved_remineralisation_rate=0.0,
-        particulate_remineralisation_rate=(0.0, 0.0), sinking_speeds=(0.0, 0.0),
+        particulate_remineralisation_rate=(kP, kP), dissolved_fraction_of_remineralisation=(1.0, 1.0),
+        particulate_waste_partitioning=(0.5, 0.5), sinking_speeds=(0.0, 0.0), open_bottom=false,
     )
     return LOBSTER(
-        _GRID; plankton, nutrients=Nutrients(; nitrogen=NitrateAmmonia(; nitrification_rate=0.0)),
-        light_attenuation=_light(), detritus,
+        _GRID; plankton, nutrients=Nutrients(; nitrogen=NitrateAmmonia(; nitrification_rate)),
+        light_attenuation=_light(), detritus, open_bottom=false,
     ).underlying_biogeochemistry
 end
 
@@ -54,10 +58,10 @@ end
         bacterioplankton=(heterotroph=[0.4, 0.8],),
     )
     parameters = (
-        assimilation_matrix=fill(0.65, 2, 4), maximum_growth_rate=(nano_1=1e-5,),
+        zooplankton_assimilation=0.65, maximum_growth_rate=(nano_1=1e-5,),
         bacterial_uptake_q10=1.5, phytoplankton_mortality_q10=(nano_1=2.0,),
-        phytoplankton_mortality_dissolved_fraction=0.25,
-        grazing_dissolved_fraction=0.6,
+        zooplankton_excretion_fraction=0.2,
+        ammonium_fraction_of_zooplankton_excretion=0.3,
         phytoplankton_linear_mortality_rate=1e-6,
         phytoplankton_linear_mortality_q10=(nano_1=1.5,),
     )
@@ -133,16 +137,54 @@ end
     @test (replayed.runtime.parameters, replayed.settings) == (plankton.runtime.parameters, plankton.settings)
     @test eltype(plankton.runtime.parameters.maximum_growth_rate) === Float32
     @test eltype(direct32.runtime.parameters.maximum_growth_rate) === Float32
+    p = plankton.runtime.parameters
+    @test size(p.assimilation_matrix) == (2, 4)
+    @test p.assimilation_matrix ≈ fill(0.65f0 * 0.8f0, 2, 4)
+    @test p.grazing_waste_dom_fraction isa Float32
+    @test p.grazing_waste_ammonium_fraction isa Float32
+    @test direct32.runtime.parameters.assimilation_matrix ≈ fill(0.63f0, 2, 3)
+    @test recipe.parameter_overrides.zooplankton_assimilation == 0.65
+    changed = merge(parameters, (zooplankton_excretion_fraction=0.0,))
+    linear, linear_recipe = FrankenLOBSTER.construct_plus_recipe(;
+        grid=_GRID, grazing=:linear, size_structure, parameters=changed, settings,
+        scalar_type=Float32,
+    )
+    @test linear_recipe.family === :FrankenLOBSTERLinear
+    @test !hasproperty(linear.runtime.parameters, :grazing_half_saturation)
+    @test linear.runtime.parameters.assimilation_matrix == fill(0.65f0, 2, 4)
+    @test iszero(linear.runtime.parameters.grazing_waste_dom_fraction)
+    @test iszero(linear.runtime.parameters.grazing_waste_ammonium_fraction)
+    @test FrankenLOBSTER.construct(
+        Agate.Construction.decode_recipe(Agate.Construction.encode_recipe(linear_recipe));
+        grid=_GRID, scalar_type=Float32,
+    ).runtime.parameters == linear.runtime.parameters
+    @test_throws ArgumentError FrankenLOBSTER.construct(; grazing=:unsupported)
+    bad_recipe = Agate.Construction.ModelRecipe(
+        recipe.family, recipe.plankton_pfts,
+        merge(recipe.parameter_overrides, (assimilation_matrix=0.5,)),
+        recipe.setting_overrides, recipe.sinking_tracers, recipe.open_bottom,
+    )
+    @test_throws ArgumentError FrankenLOBSTER.construct(bad_recipe)
     @test_throws ArgumentError FrankenLOBSTER.construct(
         settings=(unknown=1.0,)
     )
     @test_throws ArgumentError FrankenLOBSTER.construct(sinking_tracers=(P_1=0.1,))
     for parameters in (
-        (grazing_q10=0.0,), (phytoplankton_mortality_dissolved_fraction=1.1,),
-        (grazing_dissolved_fraction=1.1,), (phytoplankton_linear_mortality_rate=-1.0,),
+        (grazing_q10=0.0,), (phytoplankton_linear_mortality_rate=-1.0,),
         (zooplankton_linear_mortality_q10=0.0,),
+        (zooplankton_excretion_rate=0.0,), (grazing_dissolved_fraction=0.0,),
+        (phytoplankton_mortality_dissolved_fraction=0.0,),
+        (zooplankton_mortality_dissolved_fraction=0.0,),
+        (bacterioplankton_mortality_dissolved_fraction=0.0,),
+        (assimilation_matrix=fill(0.7, 2, 3),), (grazing_waste_dom_fraction=0.1,),
+        (grazing_waste_ammonium_fraction=0.1,),
     )
         @test_throws ArgumentError FrankenLOBSTER.construct(; parameters)
+    end
+    for name in FrankenLOBSTER._GRAZING_TRAITS, value in (-0.1, 1.1, NaN, Inf, [0.4, 0.5], (Z_1=0.4,))
+        @test_throws ArgumentError FrankenLOBSTER.construct(;
+            parameters=NamedTuple{(name,)}((value,)),
+        )
     end
 end
 
@@ -242,7 +284,6 @@ end
     mixed = _fields(; NO₃=10.0, NH₄=10.0, P_1=2.0)
     @test uptake(:NO₃, mixed) + uptake(:NH₄, mixed) ≈
           10 / 11 * (exp(-1) + 1)
-    @test [tendency(t, _fields(; Z_1=2.0)) for t in (:Z_1, :NH₄, :DOM)] ≈ [-2.0, 1.0, 1.0]
     @test [tendency(t, _fields(; DOM=3.0, H_1=2.0)) for t in (:DOM, :H_1, :NH₄)] ≈ [-3.0, 0.75, 2.25]
 
     selective_temperature = _controlled(; parameters=(temperature_q10=(P_1=2.0, P_2=1.0),))
@@ -255,75 +296,85 @@ end
 @testset "FrankenLOBSTER thermal consumption and mortality" begin
     aux = (PAR=_cell(1.0),)
     tendency(bgc, tracer, fields) = bgc(1, 1, 1, _GRID, Val(tracer), (; time=0.0), fields, aux)
-    pon(bgc, fields) = tendency(bgc, :sPOM, fields) + tendency(bgc, :bPOM, fields)
+    tracers = (:P_1, :P_2, :Z_1, :Z_2, :H_1, :DOM, :NH₄, :sPOM, :bPOM)
 
-    # Blackledge topology: Z1 shares P1 and H; Z2 consumes P2.
-    # Resource columns follow the P1, P2, H storage order.
-    for (parameters, uptake_q10, grazing_q10, f_grazing) in (
-        ((;), 1.0, (1.0, 1.0), 0.0),
-        ((bacterial_uptake_q10=2.0, grazing_q10=(Z_1=2.0, Z_2=3.0),
-          grazing_dissolved_fraction=0.6), 2.0, (2.0, 3.0), 0.6),
+    # Same gross grazing calculation, different allocation endpoints. Distinct prey
+    # biomasses, consumer rates and Q10 values expose swapped axes or lost products.
+    for grazing in (:saturating, :linear), (y, e, a) in (
+        (0.65, 0.2, 0.3), (0.65, 0.0, 0.3), (0.0, 0.2, 0.3),
+        (1.0, 0.0, 0.5), (0.65, 1.0, 0.3), (1.0, 1.0, 0.3),
+        (0.65, 0.2, 0.0), (0.65, 0.2, 1.0),
     )
-        bgc = _controlled(; parameters=merge((
-            maximum_predation_rate=[1.0, 1.0], grazing_half_saturation=[1.0, 1.0],
-            palatability_matrix=[1.0 0.0 1.0; 0.0 1.0 0.0], assimilation_matrix=fill(0.5, 2, 3),
-            zooplankton_excretion_rate=[0.0, 0.0],
-        ), parameters))
-        for T in (10.0, 20.0, 30.0)
-            fields = _fields(; T, DOM=3.0, P_1=1.0, P_2=1.0, H_1=1.0, Z_1=1.0, Z_2=1.0)
+        rate = grazing === :linear ? (linear_grazing_rate=[1.0, 2.0],) :
+            (maximum_predation_rate=[1.0, 2.0], grazing_half_saturation=[1.0, 1.0])
+        bgc = _controlled(; grazing, parameters=merge(rate, (
+            bacterial_uptake_q10=2.0, grazing_q10=(Z_1=2.0, Z_2=3.0),
+            palatability_matrix=[1.0 0.0 1.0; 0.0 1.0 0.0],
+            zooplankton_assimilation=y, zooplankton_excretion_fraction=e,
+            ammonium_fraction_of_zooplankton_excretion=a,
+        )))
+        interior_case = (y, e, a) == (0.65, 0.2, 0.3)
+        p = bgc.plankton.runtime.parameters
+        @test p.assimilation_matrix ≈ fill(y * (1 - e), 2, 3)
+        if y == 1 && e == 0
+            @test iszero(p.grazing_waste_dom_fraction) && iszero(p.grazing_waste_ammonium_fraction)
+        end
+        for T in (interior_case ? (10.0, 20.0, 30.0) : (20.0,))
+            fields = _fields(; T, DOM=3.0, P_1=1.0, P_2=2.0, H_1=3.0, Z_1=2.0, Z_2=1.0)
             ΔT = (T - 20) / 10
-            uptake = 1.5 * uptake_q10^ΔT
-            g1 = grazing_q10[1]^ΔT / 3
-            g2 = grazing_q10[2]^ΔT / 2
-            actual = [tendency(bgc, tracer, fields) for tracer in (:P_1, :P_2, :Z_1, :Z_2, :H_1, :DOM, :NH₄)]
-            waste = g1 + 0.5 * g2
-            @test actual ≈ [-g1, -g2, g1, 0.5 * g2, 0.25 * uptake - g1,
-                            -uptake + f_grazing * waste, 0.75 * uptake]
-            @test pon(bgc, fields) ≈ (1 - f_grazing) * waste
+            uptake = 4.5 * 2.0^ΔT
+            g1 = 2 * 2.0^ΔT / (grazing === :linear ? 1 : 5)
+            g2 = 4 * 3.0^ΔT / (grazing === :linear ? 1 : 3)
+            G = 4g1 + g2
+            excretion = y * e * G
+            egestion = (1 - y) * G
+            eta = y * (1 - e)
+            expected = [-g1, -g2, eta * 4g1, eta * g2, 0.25 * uptake - 3g1,
+                        -uptake + (1 - a) * excretion, 0.75 * uptake + a * excretion,
+                        0.5 * egestion, 0.5 * egestion]
+            actual = [tendency(bgc, t, fields) for t in tracers]
+            @test actual ≈ expected
+            @test sum(actual) ≈ 0.0 atol=1e-12
+        end
+        # Positive predators without food cannot excrete metabolically.
+        if interior_case
+            no_food = _fields(; Z_1=2.0, Z_2=1.0)
+            @test all(t -> iszero(tendency(bgc, t, no_food)), tracers)
         end
     end
 
-    # Distinct group fractions and class coefficients expose incorrect bindings
-    # as well as incorrect temperature scaling or loss of nitrogen.
-    for (thermal, q10, fractions, linear_rates, linear_q10) in (
-        ((;), (1.0, 1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.0),
+    # Independent linear and quadratic temperature controls; all mortality is POM.
+    for (thermal, q10, linear_rates, linear_q10) in (
+        ((;), (1.0, 1.0, 1.0, 1.0, 1.0),
          (0.0, 0.0, 0.0, 0.0, 0.0), (1.0, 1.0, 1.0, 1.0, 1.0)),
         ((phytoplankton_mortality_q10=(P_1=2.0, P_2=3.0),
           zooplankton_mortality_q10=2.0, bacterioplankton_mortality_q10=4.0,
-          phytoplankton_mortality_dissolved_fraction=0.25,
-          zooplankton_mortality_dissolved_fraction=1.0,
-          bacterioplankton_mortality_dissolved_fraction=0.5,
           phytoplankton_linear_mortality_rate=(P_1=0.5, P_2=1.5),
           zooplankton_linear_mortality_rate=0.25,
           bacterioplankton_linear_mortality_rate=0.2,
           phytoplankton_linear_mortality_q10=(P_1=1.5, P_2=4.0),
           zooplankton_linear_mortality_q10=3.0,
           bacterioplankton_linear_mortality_q10=2.0),
-         (2.0, 3.0, 2.0, 2.0, 4.0), (0.25, 1.0, 0.5),
+         (2.0, 3.0, 2.0, 2.0, 4.0),
          (0.5, 1.5, 0.25, 0.25, 0.2), (1.5, 4.0, 3.0, 3.0, 2.0)),
     )
         bgc = _controlled(; parameters=merge((
             phytoplankton_mortality_rate=[1.0, 1.0], zooplankton_mortality_rate=[1.0, 1.0],
             bacterioplankton_mortality_rate=[1.0],
         ), thermal))
-        fP, fZ, fH = fractions
         for T in (10.0, 20.0, 30.0)
             fields = _fields(; T, P_1=1.0, P_2=2.0, Z_1=3.0, Z_2=4.0, H_1=5.0)
             biomass = [1.0, 2.0, 3.0, 4.0, 5.0]
             ΔT = (T - 20) / 10
             losses = biomass.^2 .* (q10 .^ ΔT) .+ biomass .* linear_rates .* (linear_q10 .^ ΔT)
-            don = sum(losses .* [fP, fP, fZ, fZ, fH])
-            # Z excretion remains linear and temperature-independent: 3 + 4,
-            # split equally between DOM and ammonium in the controlled model.
-            actual = [tendency(bgc, tracer, fields) for tracer in (:P_1, :P_2, :Z_1, :Z_2, :H_1, :DOM, :NH₄)]
-            @test actual ≈ [-losses .- [0, 0, 3, 4, 0]; don + 3.5; 3.5]
-            @test pon(bgc, fields) ≈ sum(losses) - don
+            actual = [tendency(bgc, tracer, fields) for tracer in tracers]
+            @test actual ≈ [-losses; 0.0; 0.0; 0.5 * sum(losses); 0.5 * sum(losses)]
         end
     end
 end
 
 @testset "FrankenLOBSTER closed nitrogen budget" begin
-    bgc = _controlled(; parameters=(
+    bgc = _controlled(; kP=0.1, nitrification_rate=0.03, parameters=(
         maximum_predation_rate=(Z_1=1.0, Z_2=0.5),
         phytoplankton_mortality_rate=(P_1=0.01, P_2=0.02),
         zooplankton_mortality_rate=(Z_1=0.01, Z_2=0.02),
@@ -331,10 +382,8 @@ end
         bacterial_uptake_q10=2.0, grazing_q10=1.5,
         phytoplankton_mortality_q10=1.5, zooplankton_mortality_q10=2.0,
         bacterioplankton_mortality_q10=1.5,
-        phytoplankton_mortality_dissolved_fraction=0.75,
-        zooplankton_mortality_dissolved_fraction=0.5,
-        bacterioplankton_mortality_dissolved_fraction=0.9,
-        grazing_dissolved_fraction=0.6,
+        zooplankton_excretion_fraction=0.2,
+        ammonium_fraction_of_zooplankton_excretion=0.3,
         phytoplankton_linear_mortality_rate=0.02,
         zooplankton_linear_mortality_rate=0.01,
         bacterioplankton_linear_mortality_rate=0.01,
@@ -353,4 +402,20 @@ end
     end
     @test all(isfinite, fluxes)
     @test isapprox(sum(fluxes), 0.0; atol=1e-12)
+
+    # Integrate the full host reaction system with all inorganic pools dynamic.
+    # A short explicit step is sufficient for this controlled-rate fixture.
+    N0 = sum(only(getproperty(state, t)) for t in nitrogen_tracers)
+    dt = 0.01
+    for step in 1:100
+        tendencies = map(nitrogen_tracers) do tracer
+            bgc(1, 1, 1, _GRID, Val(tracer), (; time=(step - 1) * dt), state, aux)
+        end
+        for (tracer, rate) in zip(nitrogen_tracers, tendencies)
+            getproperty(state, tracer)[1, 1, 1] += dt * rate
+        end
+    end
+    concentrations = [only(getproperty(state, t)) for t in nitrogen_tracers]
+    @test all(isfinite, concentrations) && all(>=(0), concentrations)
+    @test sum(concentrations) ≈ N0 rtol=1e-12
 end

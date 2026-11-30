@@ -2,14 +2,21 @@ using Agate.ModelFamilies: AbstractModelFamily
 using Agate.Components: Plankton, Pool
 using Agate.Processes:
     Growth, Light, Consumption, Mortality, Products,
-    NutrientResponse, Monod, InhibitedMonod, Temperature, Q10, PreferentialGrazing,
+    NutrientResponse, Monod, InhibitedMonod, Temperature, Q10, PreferentialGrazing, LinearGrazing,
     HeterotrophicConsumption, LinearMortality, QuadraticMortality
 
 import Agate.ModelFamilies: default_components, default_processes, plankton_roles
 import Agate.Construction: family_id
 
-struct FrankenLOBSTERFamily <: AbstractModelFamily end
-family_id(::FrankenLOBSTERFamily) = :FrankenLOBSTER
+struct FrankenLOBSTERFamily{Grazing} <: AbstractModelFamily end
+FrankenLOBSTERFamily() = FrankenLOBSTERFamily{:saturating}()
+function FrankenLOBSTERFamily(grazing::Symbol)
+    grazing in (:saturating, :linear) ||
+        throw(ArgumentError("grazing must be :saturating or :linear"))
+    return FrankenLOBSTERFamily{grazing}()
+end
+family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTER
+family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinear
 plankton_roles(::FrankenLOBSTERFamily) = (
     phytoplankton=:P, zooplankton=:Z, bacterioplankton=:H,
 )
@@ -56,14 +63,26 @@ function _p_growth(resource, response)
     )
 end
 
-_n_mortality(formulation, plankton, rate, q10, dissolved_fraction) = Mortality(
+_n_mortality(formulation, plankton, rate, q10) = Mortality(
     formulation; plankton, bindings=(; rate),
     factors=(temperature=_temperature_factor(:plankton, q10),),
-    products=Products(
-        (dissolved=:dissolved_waste, solid=:solid_waste);
-        fractions=(dissolved=dissolved_fraction,),
-    ),
+    products=:solid_waste,
 )
+
+function _grazing(formulation, rate_bindings)
+    return Consumption(
+        formulation; consumers=:Z, resources=(:P, :H),
+        bindings=merge(rate_bindings, (
+            palatability=:palatability_matrix, assimilation=:assimilation_matrix,
+        )),
+        factors=(temperature=_temperature_factor(:consumer, :grazing_q10),),
+        unassimilated_products=Products(
+            (dissolved=:dissolved_waste, inorganic=:inorganic_waste, solid=:solid_waste);
+            fractions=(dissolved=:grazing_waste_dom_fraction,
+                       inorganic=:grazing_waste_ammonium_fraction),
+        ),
+    )
+end
 
 const FRANKENLOBSTER_PROCESSES = (
     nitrate_growth_P=_p_growth(:NO₃, NutrientResponse(
@@ -84,49 +103,37 @@ const FRANKENLOBSTER_PROCESSES = (
         factors=(temperature=_temperature_factor(:consumer, :bacterial_uptake_q10),),
         unassimilated_products=:inorganic_waste,
     ),
-    grazing_Z_on_living=Consumption(
-        PreferentialGrazing(); consumers=:Z, resources=(:P, :H),
-        bindings=(
-            maximum_rate=:maximum_predation_rate, half_saturation=:grazing_half_saturation,
-            palatability=:palatability_matrix, assimilation=:assimilation_matrix,
-        ),
-        factors=(temperature=_temperature_factor(:consumer, :grazing_q10),),
-        unassimilated_products=Products(
-            (dissolved=:dissolved_waste, solid=:solid_waste);
-            fractions=(dissolved=:grazing_dissolved_fraction,),
-        ),
-    ),
-    excretion_Z=Mortality(
-        LinearMortality(); plankton=:Z, bindings=(rate=:zooplankton_excretion_rate,),
-        products=Products(
-            (dissolved=:dissolved_waste, inorganic=:inorganic_waste);
-            fractions=(inorganic=:ammonium_fraction_of_zooplankton_excretion,),
-        ),
-    ),
+    grazing_Z_on_living=_grazing(PreferentialGrazing(), (
+        maximum_rate=:maximum_predation_rate, half_saturation=:grazing_half_saturation,
+    )),
     mortality_P=_n_mortality(
         QuadraticMortality(), :P, :phytoplankton_mortality_rate,
-        :phytoplankton_mortality_q10, :phytoplankton_mortality_dissolved_fraction,
+        :phytoplankton_mortality_q10,
     ),
     linear_mortality_P=_n_mortality(
         LinearMortality(), :P, :phytoplankton_linear_mortality_rate,
-        :phytoplankton_linear_mortality_q10, :phytoplankton_mortality_dissolved_fraction,
+        :phytoplankton_linear_mortality_q10,
     ),
     mortality_Z=_n_mortality(
         QuadraticMortality(), :Z, :zooplankton_mortality_rate,
-        :zooplankton_mortality_q10, :zooplankton_mortality_dissolved_fraction,
+        :zooplankton_mortality_q10,
     ),
     linear_mortality_Z=_n_mortality(
         LinearMortality(), :Z, :zooplankton_linear_mortality_rate,
-        :zooplankton_linear_mortality_q10, :zooplankton_mortality_dissolved_fraction,
+        :zooplankton_linear_mortality_q10,
     ),
     mortality_H=_n_mortality(
         QuadraticMortality(), :H, :bacterioplankton_mortality_rate,
-        :bacterioplankton_mortality_q10, :bacterioplankton_mortality_dissolved_fraction,
+        :bacterioplankton_mortality_q10,
     ),
     linear_mortality_H=_n_mortality(
         LinearMortality(), :H, :bacterioplankton_linear_mortality_rate,
-        :bacterioplankton_linear_mortality_q10, :bacterioplankton_mortality_dissolved_fraction,
+        :bacterioplankton_linear_mortality_q10,
     ),
 )
 
-default_processes(::FrankenLOBSTERFamily) = FRANKENLOBSTER_PROCESSES
+default_processes(::FrankenLOBSTERFamily{:saturating}) = FRANKENLOBSTER_PROCESSES
+default_processes(::FrankenLOBSTERFamily{:linear}) = merge(
+    FRANKENLOBSTER_PROCESSES,
+    (grazing_Z_on_living=_grazing(LinearGrazing(), (rate=:linear_grazing_rate,)),),
+)

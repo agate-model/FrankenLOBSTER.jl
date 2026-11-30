@@ -36,3 +36,45 @@ using Oceananigans.Biogeochemistry:
     @test gradient[1] > 0 && gradient[2] < 0
     @test isapprox(gradient, ForwardDiff.gradient(diagnostic, p0); rtol=1e-5, atol=1e-10)
 end
+
+# Differentiate the independent construction traits, so all three coupled
+# runtime outputs are recomputed together rather than activated separately.
+function _weighted_grazing_traits(tau, parameter_map, weights)
+    p = parameter_map(tau)
+    result = zero(eltype(p))
+    for i in eachindex(p, weights)
+        result += p[i] * weights[i]
+    end
+    return result
+end
+
+@testset "Feeding allocation construction-trait gradients" begin
+    _, recipe = FrankenLOBSTER.construct_plus_recipe(; scalar_type=Float64)
+    traits = Agate.Construction.active_traits(
+        FrankenLOBSTER.FrankenLOBSTERFamily(), recipe;
+        scalar_type=Float64,
+        trait_selection=(zooplankton_assimilation=true, zooplankton_excretion_fraction=true,
+                         ammonium_fraction_of_zooplankton_excretion=true),
+    )
+    tau = copy(traits.values)
+    f = traits.parameter_map
+    @test f(tau) == Agate.Construction.realize_trait_parameters(traits, tau) == traits.active_parameters.values
+    @test length(traits.active_parameters) == 8 # six net yields and two waste fractions
+    weights = collect(range(1.0, 2.0; length=length(traits.active_parameters)))
+    gradient = zeros(length(tau))
+    Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.Reverse), Enzyme.Const(_weighted_grazing_traits),
+        Enzyme.Active, Enzyme.Duplicated(copy(tau), gradient),
+        Enzyme.Const(f), Enzyme.Const(weights),
+    )
+    h = 1e-5
+    fd = map(eachindex(tau)) do i
+        plus, minus = copy(tau), copy(tau)
+        plus[i] += h
+        minus[i] -= h
+        (_weighted_grazing_traits(plus, f, weights) -
+         _weighted_grazing_traits(minus, f, weights)) / (2h)
+    end
+    @test all(isfinite, gradient)
+    @test gradient ≈ fd rtol=1e-5 atol=1e-8
+end

@@ -2,7 +2,7 @@ using FrankenLOBSTER
 using CUDA
 using Test
 using OceanBioME: PrescribedPhotosyntheticallyActiveRadiation
-using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
+using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER, DissolvedParticulate
 using Oceananigans: RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!
 using Oceananigans.Architectures: GPU, array_type
 using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
@@ -27,8 +27,8 @@ using Oceananigans.Grids: Periodic, Bounded
             grid, scalar_type=Float32,
             parameters=(bacterial_uptake_q10=1.5, grazing_q10=1.5,
                         phytoplankton_mortality_q10=1.5,
-                        phytoplankton_mortality_dissolved_fraction=0.5,
-                        grazing_dissolved_fraction=0.6,
+                        zooplankton_excretion_fraction=0.2,
+                        ammonium_fraction_of_zooplankton_excretion=0.3,
                         phytoplankton_linear_mortality_rate=0.06912 / 86400,
                         zooplankton_linear_mortality_rate=0.01728 / 86400,
                         bacterioplankton_linear_mortality_rate=0.01728 / 86400,
@@ -39,14 +39,21 @@ using Oceananigans.Grids: Periodic, Bounded
         )
         @test plankton.runtime.parameters.palatability_matrix isa array_type(GPU())
         @test plankton.runtime.parameters.bacterial_dom_half_saturation isa array_type(GPU())
+        @test Array(plankton.runtime.parameters.assimilation_matrix) ≈ fill(0.56f0, 2, 3)
+        @test plankton.runtime.parameters.grazing_waste_dom_fraction isa Float32
         @test plankton.settings == plankton.runtime.metadata.model_settings
 
         franken_clock = Clock(; time=zero(grid))
         franken_PAR = FunctionField{Center,Center,Center}(
             gpu_smoke_PAR, grid; clock=franken_clock
         )
+        detritus = DissolvedParticulate(grid;
+            dissolved_remineralisation_rate=0f0,
+            dissolved_fraction_of_remineralisation=(1f0, 1f0),
+            particulate_waste_partitioning=(0.5f0, 0.5f0),
+        )
         franken_bgc = LOBSTER(
-            grid; plankton,
+            grid; plankton, detritus,
             light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(franken_PAR),
         )
         franken_npd = franken_bgc.underlying_biogeochemistry
