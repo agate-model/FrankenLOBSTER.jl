@@ -41,11 +41,15 @@ function parameter_definitions(::FrankenLOBSTERFamily)
         phytoplankton_mortality_rate=Parameter(5.8e-7),
         phytoplankton_mortality_q10=Parameter(1.0),
         phytoplankton_mortality_dissolved_fraction=Parameter(0.0),
+        phytoplankton_linear_mortality_rate=Parameter(0.0),
+        phytoplankton_linear_mortality_q10=Parameter(1.0),
         zooplankton_excretion_rate=Parameter(5.8e-7),
         ammonium_fraction_of_zooplankton_excretion=Parameter(0.5),
         zooplankton_mortality_rate=Parameter(2.31e-6),
         zooplankton_mortality_q10=Parameter(1.0),
         zooplankton_mortality_dissolved_fraction=Parameter(0.0),
+        zooplankton_linear_mortality_rate=Parameter(0.0),
+        zooplankton_linear_mortality_q10=Parameter(1.0),
         bacterial_maximum_uptake_rate=Parameter(diameter_default(bacterial_uptake)),
         bacterial_uptake_q10=Parameter(1.0),
         bacterial_dom_half_saturation=Parameter(DerivedDefault(
@@ -56,8 +60,11 @@ function parameter_definitions(::FrankenLOBSTERFamily)
         bacterioplankton_mortality_rate=Parameter(5.8e-7),
         bacterioplankton_mortality_q10=Parameter(1.0),
         bacterioplankton_mortality_dissolved_fraction=Parameter(0.0),
+        bacterioplankton_linear_mortality_rate=Parameter(0.0),
+        bacterioplankton_linear_mortality_q10=Parameter(1.0),
         maximum_predation_rate=Parameter(diameter_default(law(15.9 / day, -0.16))),
         grazing_q10=Parameter(1.0),
+        grazing_dissolved_fraction=Parameter(0.0),
         grazing_half_saturation=Parameter(1.0),
         palatability_matrix=Parameter(DerivedDefault(
             AllometricPalatability(); deps=(:optimum_predator_prey_ratio, :specificity)

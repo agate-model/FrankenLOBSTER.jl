@@ -57,6 +57,9 @@ end
         assimilation_matrix=fill(0.65, 2, 4), maximum_growth_rate=(nano_1=1e-5,),
         bacterial_uptake_q10=1.5, phytoplankton_mortality_q10=(nano_1=2.0,),
         phytoplankton_mortality_dissolved_fraction=0.25,
+        grazing_dissolved_fraction=0.6,
+        phytoplankton_linear_mortality_rate=1e-6,
+        phytoplankton_linear_mortality_q10=(nano_1=1.5,),
     )
     settings = (chlorophyll_ratio=1.5,)
     plankton, recipe = FrankenLOBSTER.construct_plus_recipe(;
@@ -134,7 +137,11 @@ end
         settings=(unknown=1.0,)
     )
     @test_throws ArgumentError FrankenLOBSTER.construct(sinking_tracers=(P_1=0.1,))
-    for parameters in ((grazing_q10=0.0,), (phytoplankton_mortality_dissolved_fraction=1.1,))
+    for parameters in (
+        (grazing_q10=0.0,), (phytoplankton_mortality_dissolved_fraction=1.1,),
+        (grazing_dissolved_fraction=1.1,), (phytoplankton_linear_mortality_rate=-1.0,),
+        (zooplankton_linear_mortality_q10=0.0,),
+    )
         @test_throws ArgumentError FrankenLOBSTER.construct(; parameters)
     end
 end
@@ -252,9 +259,10 @@ end
 
     # Blackledge topology: Z1 shares P1 and H; Z2 consumes P2.
     # Resource columns follow the P1, P2, H storage order.
-    for (parameters, uptake_q10, grazing_q10) in (
-        ((;), 1.0, (1.0, 1.0)),
-        ((bacterial_uptake_q10=2.0, grazing_q10=(Z_1=2.0, Z_2=3.0)), 2.0, (2.0, 3.0)),
+    for (parameters, uptake_q10, grazing_q10, f_grazing) in (
+        ((;), 1.0, (1.0, 1.0), 0.0),
+        ((bacterial_uptake_q10=2.0, grazing_q10=(Z_1=2.0, Z_2=3.0),
+          grazing_dissolved_fraction=0.6), 2.0, (2.0, 3.0), 0.6),
     )
         bgc = _controlled(; parameters=merge((
             maximum_predation_rate=[1.0, 1.0], grazing_half_saturation=[1.0, 1.0],
@@ -268,21 +276,31 @@ end
             g1 = grazing_q10[1]^ΔT / 3
             g2 = grazing_q10[2]^ΔT / 2
             actual = [tendency(bgc, tracer, fields) for tracer in (:P_1, :P_2, :Z_1, :Z_2, :H_1, :DOM, :NH₄)]
-            @test actual ≈ [-g1, -g2, g1, 0.5 * g2, 0.25 * uptake - g1, -uptake, 0.75 * uptake]
-            @test pon(bgc, fields) ≈ g1 + 0.5 * g2
+            waste = g1 + 0.5 * g2
+            @test actual ≈ [-g1, -g2, g1, 0.5 * g2, 0.25 * uptake - g1,
+                            -uptake + f_grazing * waste, 0.75 * uptake]
+            @test pon(bgc, fields) ≈ (1 - f_grazing) * waste
         end
     end
 
     # Distinct group fractions and class coefficients expose incorrect bindings
     # as well as incorrect temperature scaling or loss of nitrogen.
-    for (thermal, q10, fractions) in (
-        ((;), (1.0, 1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.0)),
+    for (thermal, q10, fractions, linear_rates, linear_q10) in (
+        ((;), (1.0, 1.0, 1.0, 1.0, 1.0), (0.0, 0.0, 0.0),
+         (0.0, 0.0, 0.0, 0.0, 0.0), (1.0, 1.0, 1.0, 1.0, 1.0)),
         ((phytoplankton_mortality_q10=(P_1=2.0, P_2=3.0),
           zooplankton_mortality_q10=2.0, bacterioplankton_mortality_q10=4.0,
           phytoplankton_mortality_dissolved_fraction=0.25,
           zooplankton_mortality_dissolved_fraction=1.0,
-          bacterioplankton_mortality_dissolved_fraction=0.5),
-         (2.0, 3.0, 2.0, 2.0, 4.0), (0.25, 1.0, 0.5)),
+          bacterioplankton_mortality_dissolved_fraction=0.5,
+          phytoplankton_linear_mortality_rate=(P_1=0.5, P_2=1.5),
+          zooplankton_linear_mortality_rate=0.25,
+          bacterioplankton_linear_mortality_rate=0.2,
+          phytoplankton_linear_mortality_q10=(P_1=1.5, P_2=4.0),
+          zooplankton_linear_mortality_q10=3.0,
+          bacterioplankton_linear_mortality_q10=2.0),
+         (2.0, 3.0, 2.0, 2.0, 4.0), (0.25, 1.0, 0.5),
+         (0.5, 1.5, 0.25, 0.25, 0.2), (1.5, 4.0, 3.0, 3.0, 2.0)),
     )
         bgc = _controlled(; parameters=merge((
             phytoplankton_mortality_rate=[1.0, 1.0], zooplankton_mortality_rate=[1.0, 1.0],
@@ -291,7 +309,9 @@ end
         fP, fZ, fH = fractions
         for T in (10.0, 20.0, 30.0)
             fields = _fields(; T, P_1=1.0, P_2=2.0, Z_1=3.0, Z_2=4.0, H_1=5.0)
-            losses = [1.0, 4.0, 9.0, 16.0, 25.0] .* (q10 .^ ((T - 20) / 10))
+            biomass = [1.0, 2.0, 3.0, 4.0, 5.0]
+            ΔT = (T - 20) / 10
+            losses = biomass.^2 .* (q10 .^ ΔT) .+ biomass .* linear_rates .* (linear_q10 .^ ΔT)
             don = sum(losses .* [fP, fP, fZ, fZ, fH])
             # Z excretion remains linear and temperature-independent: 3 + 4,
             # split equally between DOM and ammonium in the controlled model.
@@ -314,6 +334,13 @@ end
         phytoplankton_mortality_dissolved_fraction=0.75,
         zooplankton_mortality_dissolved_fraction=0.5,
         bacterioplankton_mortality_dissolved_fraction=0.9,
+        grazing_dissolved_fraction=0.6,
+        phytoplankton_linear_mortality_rate=0.02,
+        zooplankton_linear_mortality_rate=0.01,
+        bacterioplankton_linear_mortality_rate=0.01,
+        phytoplankton_linear_mortality_q10=2.0,
+        zooplankton_linear_mortality_q10=1.5,
+        bacterioplankton_linear_mortality_q10=2.0,
     ))
     state = _fields(;
         T=27.0, NO₃=2.0, NH₄=0.3, DOM=0.8, sPOM=0.2, bPOM=0.1,

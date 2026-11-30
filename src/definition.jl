@@ -56,8 +56,8 @@ function _p_growth(resource, response)
     )
 end
 
-_n_mortality(plankton, rate, q10, dissolved_fraction) = Mortality(
-    QuadraticMortality(); plankton, bindings=(; rate),
+_n_mortality(formulation, plankton, rate, q10, dissolved_fraction) = Mortality(
+    formulation; plankton, bindings=(; rate),
     factors=(temperature=_temperature_factor(:plankton, q10),),
     products=Products(
         (dissolved=:dissolved_waste, solid=:solid_waste);
@@ -91,7 +91,10 @@ const FRANKENLOBSTER_PROCESSES = (
             palatability=:palatability_matrix, assimilation=:assimilation_matrix,
         ),
         factors=(temperature=_temperature_factor(:consumer, :grazing_q10),),
-        unassimilated_products=:solid_waste,
+        unassimilated_products=Products(
+            (dissolved=:dissolved_waste, solid=:solid_waste);
+            fractions=(dissolved=:grazing_dissolved_fraction,),
+        ),
     ),
     excretion_Z=Mortality(
         LinearMortality(); plankton=:Z, bindings=(rate=:zooplankton_excretion_rate,),
@@ -101,16 +104,28 @@ const FRANKENLOBSTER_PROCESSES = (
         ),
     ),
     mortality_P=_n_mortality(
-        :P, :phytoplankton_mortality_rate, :phytoplankton_mortality_q10,
-        :phytoplankton_mortality_dissolved_fraction,
+        QuadraticMortality(), :P, :phytoplankton_mortality_rate,
+        :phytoplankton_mortality_q10, :phytoplankton_mortality_dissolved_fraction,
+    ),
+    linear_mortality_P=_n_mortality(
+        LinearMortality(), :P, :phytoplankton_linear_mortality_rate,
+        :phytoplankton_linear_mortality_q10, :phytoplankton_mortality_dissolved_fraction,
     ),
     mortality_Z=_n_mortality(
-        :Z, :zooplankton_mortality_rate, :zooplankton_mortality_q10,
-        :zooplankton_mortality_dissolved_fraction,
+        QuadraticMortality(), :Z, :zooplankton_mortality_rate,
+        :zooplankton_mortality_q10, :zooplankton_mortality_dissolved_fraction,
+    ),
+    linear_mortality_Z=_n_mortality(
+        LinearMortality(), :Z, :zooplankton_linear_mortality_rate,
+        :zooplankton_linear_mortality_q10, :zooplankton_mortality_dissolved_fraction,
     ),
     mortality_H=_n_mortality(
-        :H, :bacterioplankton_mortality_rate, :bacterioplankton_mortality_q10,
-        :bacterioplankton_mortality_dissolved_fraction,
+        QuadraticMortality(), :H, :bacterioplankton_mortality_rate,
+        :bacterioplankton_mortality_q10, :bacterioplankton_mortality_dissolved_fraction,
+    ),
+    linear_mortality_H=_n_mortality(
+        LinearMortality(), :H, :bacterioplankton_linear_mortality_rate,
+        :bacterioplankton_linear_mortality_q10, :bacterioplankton_mortality_dissolved_fraction,
     ),
 )
 

@@ -27,7 +27,14 @@ using Oceananigans.Grids: Periodic, Bounded
             grid, scalar_type=Float32,
             parameters=(bacterial_uptake_q10=1.5, grazing_q10=1.5,
                         phytoplankton_mortality_q10=1.5,
-                        phytoplankton_mortality_dissolved_fraction=0.5),
+                        phytoplankton_mortality_dissolved_fraction=0.5,
+                        grazing_dissolved_fraction=0.6,
+                        phytoplankton_linear_mortality_rate=0.06912 / 86400,
+                        zooplankton_linear_mortality_rate=0.01728 / 86400,
+                        bacterioplankton_linear_mortality_rate=0.01728 / 86400,
+                        phytoplankton_linear_mortality_q10=1.5,
+                        zooplankton_linear_mortality_q10=1.5,
+                        bacterioplankton_linear_mortality_q10=1.5),
             sinking_tracers=(P_1=franken_sinking_rate,), open_bottom=true,
         )
         @test plankton.runtime.parameters.palatability_matrix isa array_type(GPU())
