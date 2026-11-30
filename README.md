@@ -12,13 +12,19 @@ OceanBioME's integration with [Oceananigans.jl](https://github.com/CliMA/Oceanan
 
 ```julia
 using FrankenLOBSTER
-using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
+using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER, DissolvedParticulate
 using Oceananigans: RectilinearGrid
 using Oceananigans.Architectures: CPU
 
 grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40))
 plankton = FrankenLOBSTER.construct(; grid)
-bgc = LOBSTER(grid; plankton)
+
+detritus = DissolvedParticulate(grid;
+    dissolved_remineralisation_rate=0.0,
+    dissolved_fraction_of_remineralisation=(1.0, 1.0),
+)
+
+bgc = LOBSTER(grid; plankton, detritus)
 
 plankton, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
 replayed = FrankenLOBSTER.construct(recipe; grid)
@@ -26,7 +32,7 @@ replayed = FrankenLOBSTER.construct(recipe; grid)
 
 The default community contains two phytoplankton SizeClasses (`P`), two
 zooplankton SizeClasses (`Z`), and one heterotrophic bacterioplankton SizeClass
-(`H`). `size_structure`, `parameters`, `settings`, `sinking_tracers`, and
+(`H`). `size_structure`, `grazing`, `parameters`, `settings`, `sinking_tracers`, and
 `open_bottom` can be configured through `construct` and recorded in a recipe.
 
 The [Agate documentation](https://agate-model.github.io/Agate.jl/dev/)

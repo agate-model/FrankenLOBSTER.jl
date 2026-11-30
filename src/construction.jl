@@ -9,6 +9,7 @@ end
 
 function _construction_inputs(;
     size_structure=DEFAULT_SIZE_STRUCTURE,
+    grazing::Symbol=:saturating,
     parameters::NamedTuple=(;),
     settings::NamedTuple=(;),
     grid=nothing,
@@ -17,7 +18,8 @@ function _construction_inputs(;
     sinking_tracers=nothing,
     open_bottom::Bool=true,
 )
-    family = FrankenLOBSTERFamily()
+    family = FrankenLOBSTERFamily(grazing)
+    _validate_grazing_overrides(parameters)
     plankton_pfts = Construction.plankton_realization(family, size_structure)
     realization = (;
         plankton_pfts,
@@ -30,7 +32,8 @@ function _construction_inputs(;
 end
 
 """
-    construct(; size_structure=DEFAULT_SIZE_STRUCTURE, parameters=(;), settings=(;),
+    construct(; size_structure=DEFAULT_SIZE_STRUCTURE, grazing=:saturating,
+                parameters=(;), settings=(;),
                 grid=nothing, arch=nothing, scalar_type=nothing,
                 sinking_tracers=nothing, open_bottom=true) -> NPDPlankton
 
@@ -50,8 +53,14 @@ Keywords
 - `size_structure`: a NamedTuple with `phytoplankton`, `zooplankton`, and
   `bacterioplankton` PFT mappings. Each PFT accepts an explicit diameter vector or
   a range `(n, min_esd, max_esd, spacing)`.
+- `grazing=:saturating`: preferential grazing; `:linear` selects exact mass-action
+  grazing with `linear_grazing_rate` instead of `maximum_predation_rate` and
+  `grazing_half_saturation`.
 - `parameters=(;)`: biological parameter overrides (e.g. the partial
-  `(maximum_growth_rate=(P_1=1e-5,),)` override).
+  `(maximum_growth_rate=(P_1=1e-5,),)` override). Shared physiological grazing
+  fractions are `zooplankton_assimilation`, `zooplankton_excretion_fraction` and
+  `ammonium_fraction_of_zooplankton_excretion`; net yield and waste fractions
+  are derived from these inputs.
 - `settings=(;)`: model-level conversion-factor overrides. The defaults are
   `chlorophyll_ratio=1.31` and `carbon_ratio=6.56`.
 - `grid=nothing`: Oceananigans grid; required when configuring `sinking_tracers`.
@@ -73,7 +82,7 @@ end
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
-overrides, and sinking configuration. Replay supplies the grid, architecture, and scalar
+overrides, grazing formulation (via family identity), and sinking configuration. Replay supplies the grid, architecture, and scalar
 type separately.
 """
 function construct_plus_recipe(; kwargs...)
@@ -94,7 +103,11 @@ Provide a `grid` when the recipe configures sinking tracers.
 function construct(
     recipe::Construction.ModelRecipe; grid=nothing, arch=nothing, scalar_type=nothing
 )
-    return Integrations.construct_npd_plankton(
-        FrankenLOBSTERFamily(), recipe; grid, arch, scalar_type
-    )
+    family = if recipe.family === :FrankenLOBSTERLinear
+        FrankenLOBSTERFamily(:linear)
+    else
+        FrankenLOBSTERFamily()
+    end
+    _validate_grazing_overrides(recipe.parameter_overrides)
+    return Integrations.construct_npd_plankton(family, recipe; grid, arch, scalar_type)
 end
