@@ -6,6 +6,10 @@ using Test
     standard, standard_recipe = FrankenLOBSTER.construct_plus_recipe(:default; scalar_type=Float32)
     toy, toy_recipe = FrankenLOBSTER.construct_plus_recipe(:toymodel; scalar_type=Float32)
     p = toy.runtime.parameters
+    traits = (:optimum_predator_prey_ratio, :specificity)
+    definitions = Agate.Parameters.parameter_definitions
+    @test all(haskey(definitions(FrankenLOBSTER.FrankenLOBSTERFamily{:default}()), name) for name in traits)
+    @test all(!haskey(definitions(FrankenLOBSTER.FrankenLOBSTERFamily{:toymodel}()), name) for name in traits)
 
     @test standard_recipe.family === toy_recipe.family === :FrankenLOBSTER
     @test (standard_recipe.formulation, toy_recipe.formulation) == (:default, :toymodel)

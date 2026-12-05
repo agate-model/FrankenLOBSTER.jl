@@ -72,7 +72,7 @@ function derive_default(::GrazingAllocation{Destination}, _owner, layout, p::Nam
 end
 
 """Turn formulation-owned numerical defaults into Agate parameter definitions."""
-function _parameter_specs(values; grazing_parameters, palatability)
+function _parameter_specs(values; grazing_parameters, palatability, palatability_traits=(;))
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
     split_law(prefactor, small_exponent, large_exponent) = AllometricParam(
         SplitPowerLaw(); prefactor, breakpoint=3.0, small_exponent, large_exponent,
@@ -134,10 +134,7 @@ function _parameter_specs(values; grazing_parameters, palatability)
         grazing_waste_ammonium_fraction=Parameter(DerivedDefault(
             GrazingAllocation{:ammonium}(); deps=_GRAZING_TRAITS,
         )),
-        optimum_predator_prey_ratio=ConstructionParameter(
-            diameter_default(values.optimum_predator_prey_ratio); axes=:plankton
-        ),
-        specificity=ConstructionParameter(diameter_default(values.specificity); axes=:plankton),
+        palatability_traits...,
         bacterial_dom_affinity_trait=ConstructionParameter(
             diameter_default(bacterial_affinity); axes=:plankton
         ),

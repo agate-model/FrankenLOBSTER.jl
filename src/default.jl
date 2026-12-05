@@ -65,6 +65,16 @@ parameter_definitions(::FrankenLOBSTERFamily{:default}) = _parameter_specs(
     palatability=Parameter(DerivedDefault(
         AllometricPalatability(); deps=(:optimum_predator_prey_ratio, :specificity),
     )),
+    palatability_traits=(
+        optimum_predator_prey_ratio=ConstructionParameter(
+            DiameterIndexedVectorDefault(DEFAULT_PARAMETER_VALUES.optimum_predator_prey_ratio; default=0);
+            axes=:plankton,
+        ),
+        specificity=ConstructionParameter(
+            DiameterIndexedVectorDefault(DEFAULT_PARAMETER_VALUES.specificity; default=0);
+            axes=:plankton,
+        ),
+    ),
 )
 
 setting_definitions(::FrankenLOBSTERFamily{:default}) = (

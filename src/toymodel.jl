@@ -49,8 +49,6 @@ const TOYMODEL_PARAMETER_VALUES = (
     zooplankton_assimilation=0.7,
     zooplankton_excretion_fraction=0.0,
     ammonium_fraction_of_zooplankton_excretion=0.5,
-    optimum_predator_prey_ratio=10.0,
-    specificity=0.3,
 )
 
 parameter_definitions(::FrankenLOBSTERFamily{:toymodel}) = _parameter_specs(
