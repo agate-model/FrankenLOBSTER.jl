@@ -17,7 +17,7 @@ using Oceananigans: RectilinearGrid
 using Oceananigans.Architectures: CPU
 
 grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40))
-plankton = FrankenLOBSTER.construct(; grid)
+plankton = FrankenLOBSTER.construct(:default; grid)
 
 detritus = DissolvedParticulate(grid;
     dissolved_remineralisation_rate=0.0,
@@ -26,14 +26,18 @@ detritus = DissolvedParticulate(grid;
 
 bgc = LOBSTER(grid; plankton, detritus)
 
-plankton, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
+plankton, recipe = FrankenLOBSTER.construct_plus_recipe(:toymodel; grid)
 replayed = FrankenLOBSTER.construct(recipe; grid)
 ```
 
-The default community contains two phytoplankton SizeClasses (`P`), two
-zooplankton SizeClasses (`Z`), and one heterotrophic bacterioplankton SizeClass
-(`H`). `size_structure`, `grazing`, `parameters`, `settings`, `sinking_tracers`, and
-`open_bottom` can be configured through `construct` and recorded in a recipe.
+Both `:default` and `:toymodel` use a 2P/2Z/1H community. `:default` uses
+saturating grazing; `:toymodel` selects the calibrated mass-action grazing,
+prescribed food web, and scientific defaults. `size_structure`, `parameters`,
+`settings`, `sinking_tracers`, and `open_bottom` are recorded in the recipe
+alongside the formulation. The two scientific presets are maintained in
+[`src/default.jl`](src/default.jl) and [`src/toymodel.jl`](src/toymodel.jl): each
+specifies its own PFTs, processes, complete numerical parameter defaults, and
+settings, with shared construction helpers in `definition.jl` and `parameters.jl`.
 
 The [Agate documentation](https://agate-model.github.io/Agate.jl/dev/)
 contains the end-to-end FrankenLOBSTER/OceanBioME tutorial.

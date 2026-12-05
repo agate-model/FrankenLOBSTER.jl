@@ -8,21 +8,26 @@ function Integrations.npd_configuration(::FrankenLOBSTERFamily, _runtime)
 end
 
 function _construction_inputs(;
-    size_structure=DEFAULT_SIZE_STRUCTURE,
-    grazing::Symbol=:saturating,
+    size_structure=nothing,
+    formulation::Symbol=:default,
     parameters::NamedTuple=(;),
     settings::NamedTuple=(;),
     grid=nothing,
     arch=nothing,
     scalar_type=nothing,
     sinking_tracers=nothing,
-    open_bottom::Bool=true,
+    open_bottom::Union{Nothing,Bool}=nothing,
 )
-    family = FrankenLOBSTERFamily(grazing)
+    family = FrankenLOBSTERFamily()
+    selected = select_formulation(family, Val(formulation))
+    open_bottom = something(open_bottom, _default_open_bottom(selected))
     _validate_grazing_overrides(parameters)
-    plankton_pfts = Construction.plankton_realization(family, size_structure)
+    plankton_pfts = Construction.plankton_realization(
+        selected, isnothing(size_structure) ? _default_size_structure(selected) : size_structure
+    )
     realization = (;
         plankton_pfts,
+        formulation,
         parameter_overrides=parameters,
         setting_overrides=settings,
         sinking_tracers,
@@ -32,10 +37,10 @@ function _construction_inputs(;
 end
 
 """
-    construct(; size_structure=DEFAULT_SIZE_STRUCTURE, grazing=:saturating,
+    construct([formulation=:default]; size_structure=nothing,
                 parameters=(;), settings=(;),
                 grid=nothing, arch=nothing, scalar_type=nothing,
-                sinking_tracers=nothing, open_bottom=true) -> NPDPlankton
+                sinking_tracers=nothing, open_bottom=nothing) -> NPDPlankton
 
 Construct a size-structured phytoplankton, zooplankton, and heterotrophic bacterioplankton
 community for composition with OceanBioME's `LOBSTER` nutrient and detritus model.
@@ -45,27 +50,30 @@ and small and large particulate organic matter (`sPOM`, `bPOM`).
 
 The light-attenuation model supplies `PAR`.
 
-The default `size_structure` has PFTs `P` (two sizes: 0.6 and 1.2 μm), `Z` (two
-sizes: 6 and 12 μm), and `H` (one size: 0.6 μm).
+Both named formulations default to a 2P/2Z/1H community: `P` (0.6, 1.2 μm),
+`Z` (6, 12 μm) and `H` (0.6 μm). The second phytoplankton diameter and its
+associated grazer diameter can be fitted through `size_structure`.
 
 Keywords
 --------
-- `size_structure`: a NamedTuple with `phytoplankton`, `zooplankton`, and
-  `bacterioplankton` PFT mappings. Each PFT accepts an explicit diameter vector or
+- `size_structure`: a NamedTuple overriding the selected formulation's PFT defaults,
+  with `phytoplankton`, `zooplankton`, and `bacterioplankton` PFT mappings. Each PFT
+  accepts an explicit diameter vector or
   a range `(n, min_esd, max_esd, spacing)`.
-- `grazing=:saturating`: preferential grazing; `:linear` selects exact mass-action
-  grazing with `linear_grazing_rate` instead of `maximum_predation_rate` and
-  `grazing_half_saturation`.
+- `formulation=:default`: full model with preferential saturating grazing;
+  `:toymodel` selects the calibrated Blackledge-style food web with mass-action
+  grazing, P₁-only temperature response, and its historical scientific defaults.
 - `parameters=(;)`: biological parameter overrides (e.g. the partial
   `(maximum_growth_rate=(P_1=1e-5,),)` override). Shared physiological grazing
   fractions are `zooplankton_assimilation`, `zooplankton_excretion_fraction` and
   `ammonium_fraction_of_zooplankton_excretion`; net yield and waste fractions
   are derived from these inputs.
-- `settings=(;)`: model-level conversion-factor overrides. The defaults are
-  `chlorophyll_ratio=1.31` and `carbon_ratio=6.56`.
+- `settings=(;)`: model-level conversion-factor overrides (carbon ratio 6.56,
+  chlorophyll ratio 1.31 for both formulations).
 - `grid=nothing`: Oceananigans grid; required when configuring `sinking_tracers`.
 - `arch=nothing`, `scalar_type=nothing`: optional runtime architecture and scalar type.
-- `sinking_tracers=nothing`, `open_bottom=true`: sinking configuration.
+- `sinking_tracers=nothing`, `open_bottom=nothing`: sinking configuration; defaults
+  to a closed bottom for `:toymodel` and an open bottom for `:default`.
 
 Pass the result as `plankton` to `LOBSTER(grid; plankton, ...)`.
 """
@@ -75,15 +83,16 @@ function construct(; kwargs...)
         inputs.family; inputs.realization..., inputs.execution...
     )
 end
+construct(formulation::Symbol; kwargs...) = construct(; formulation, kwargs...)
 
 """
-    construct_plus_recipe(; kwargs...) -> plankton, recipe
+    construct_plus_recipe([formulation=:default]; kwargs...) -> plankton, recipe
 
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
-overrides, grazing formulation (via family identity), and sinking configuration. Replay supplies the grid, architecture, and scalar
-type separately.
+overrides, named formulation, and sinking configuration. Replay supplies the grid,
+architecture, and scalar type separately.
 """
 function construct_plus_recipe(; kwargs...)
     inputs = _construction_inputs(; kwargs...)
@@ -91,6 +100,8 @@ function construct_plus_recipe(; kwargs...)
         inputs.family; inputs.realization..., inputs.execution...
     )
 end
+construct_plus_recipe(formulation::Symbol; kwargs...) =
+    construct_plus_recipe(; formulation, kwargs...)
 
 """
     construct(recipe::Construction.ModelRecipe; grid=nothing, arch=nothing,
@@ -103,11 +114,7 @@ Provide a `grid` when the recipe configures sinking tracers.
 function construct(
     recipe::Construction.ModelRecipe; grid=nothing, arch=nothing, scalar_type=nothing
 )
-    family = if recipe.family === :FrankenLOBSTERLinear
-        FrankenLOBSTERFamily(:linear)
-    else
-        FrankenLOBSTERFamily()
-    end
+    family = FrankenLOBSTERFamily()
     _validate_grazing_overrides(recipe.parameter_overrides)
     return Integrations.construct_npd_plankton(family, recipe; grid, arch, scalar_type)
 end
