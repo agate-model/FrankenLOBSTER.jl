@@ -26,14 +26,32 @@ detritus = DissolvedParticulate(grid;
 
 bgc = LOBSTER(grid; plankton, detritus)
 
-plankton, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
+plankton, recipe = FrankenLOBSTER.construct_plus_recipe(:toymodel; grid)
 replayed = FrankenLOBSTER.construct(recipe; grid)
 ```
 
-The default community contains two phytoplankton SizeClasses (`P`), two
-zooplankton SizeClasses (`Z`), and one heterotrophic bacterioplankton SizeClass
-(`H`). `size_structure`, `grazing`, `parameters`, `settings`, `sinking_tracers`, and
-`open_bottom` can be configured through `construct` and recorded in a recipe.
+`construct(:default)` retains the full 2P/2Z/1H model with saturating grazing.
+`construct(:toymodel)` selects formulation:
+P₁ = 0.6 µm, P₂ = 1.2 µm, Z₁ = 6 µm, Z₂ = 12 µm and H₁ = 0.6 µm,
+with the exact food web Z₁ → {P₁, H₁}, Z₂ → P₂. The reference defaults
+include `light_half_saturation=55` W m⁻², P₁/P₂ Q₁₀ = 1.88/1,
+zero phytoplankton exudation and grazer excretion, inhibition
+of nitrate uptake by ammonium = 0, effectively disabled ammonium growth, and
+a closed bottom. As in the
+historical fit, P₂ and the associated Z₂ diameter can be varied using
+`size_structure`; fitted rates can be supplied using `parameters`.
+
+`size_structure`, `parameters` and `settings` are recorded alongside the
+formulation in an Agate recipe and are reproduced on replay. The older
+`grazing=:linear` keyword is retained for compatibility with existing
+`:FrankenLOBSTERLinear` recipes; the named formulation API exposes
+`:default` and `:toymodel`.
+
+OceanBioME supplies the associated detritus/nutrient configuration. The
+historical box used POM → DOM remineralisation of `5.88e-6` s⁻¹,
+zero direct DOM remineralisation, equal small/large POM partitioning, and
+zero sinking. These controls are configured on `DissolvedParticulate` and
+`LOBSTER`, independently of the plankton recipe.
 
 The [Agate documentation](https://agate-model.github.io/Agate.jl/dev/)
 contains the end-to-end FrankenLOBSTER/OceanBioME tutorial.

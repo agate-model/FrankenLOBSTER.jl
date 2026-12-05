@@ -11,6 +11,19 @@ setting_definitions(::FrankenLOBSTERFamily) = (
     chlorophyll_ratio=ModelSetting(1.31; domain=:nonnegative),
     carbon_ratio=ModelSetting(6.56; domain=:positive),
 )
+# Scientific starting values from the 2P/2Z/1H mass-action Blackledge calibration.
+# P₂ size, physiological rates and all settings remain explicitly overridable.
+_formulation_parameters(::FrankenLOBSTERFamily) = (;)
+_formulation_parameters(::FrankenLOBSTERFamily{:toymodel}) = (
+    light_half_saturation=Parameter(55.0),
+    ammonia_half_saturation=Parameter(1e12),
+    nitrate_ammonia_inhibition=Parameter(0.0),
+    temperature_q10=Parameter([1.88, 1.0]),
+    phytoplankton_exudation_fraction=Parameter(0.0),
+    zooplankton_excretion_fraction=ConstructionParameter(0.0),
+    # Rows Z₁,Z₂; columns P₁,P₂,H₁. Exact prescribed calibration food web.
+    palatability_matrix=Parameter([1.0 0.0 1.0; 0.0 1.0 0.0]),
+)
 
 const _GRAZING_TRAITS = (
     :zooplankton_assimilation, :zooplankton_excretion_fraction,
@@ -94,13 +107,15 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
     bacterial_affinity = law(0.04284, 0.65)
 
     grazing_rate = Parameter(diameter_default(law(15.9 / day, -0.16)))
-    grazing_parameters = if family isa FrankenLOBSTERFamily{:linear}
+    grazing_parameters = if family isa Union{
+        FrankenLOBSTERFamily{:linear}, FrankenLOBSTERFamily{:toymodel}
+    }
         (linear_grazing_rate=grazing_rate,)
     else
         (maximum_predation_rate=grazing_rate, grazing_half_saturation=Parameter(1.0))
     end
 
-    return (;
+    return merge((;
         maximum_growth_rate=Parameter(diameter_default(maximum_growth)),
         nitrate_half_saturation=Parameter(diameter_default(nitrate_affinity)),
         ammonia_half_saturation=Parameter(diameter_default(ammonia_affinity)),
@@ -153,5 +168,5 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
         bacterial_dom_affinity_trait=ConstructionParameter(
             diameter_default(bacterial_affinity); axes=:plankton
         ),
-    )
+    ), _formulation_parameters(family))
 end

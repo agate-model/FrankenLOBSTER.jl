@@ -5,18 +5,22 @@ using Agate.Processes:
     NutrientResponse, Monod, InhibitedMonod, Temperature, Q10, PreferentialGrazing, LinearGrazing,
     HeterotrophicConsumption, LinearMortality, QuadraticMortality
 
-import Agate.ModelFamilies: default_components, default_processes, plankton_roles
+import Agate.ModelFamilies:
+    default_components, default_processes, plankton_roles, select_formulation
 import Agate.Construction: family_id
 
-struct FrankenLOBSTERFamily{Grazing} <: AbstractModelFamily end
+struct FrankenLOBSTERFamily{Variant} <: AbstractModelFamily end
 FrankenLOBSTERFamily() = FrankenLOBSTERFamily{:saturating}()
 function FrankenLOBSTERFamily(grazing::Symbol)
     grazing in (:saturating, :linear) ||
         throw(ArgumentError("grazing must be :saturating or :linear"))
     return FrankenLOBSTERFamily{grazing}()
 end
-family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTER
+family_id(::FrankenLOBSTERFamily) = :FrankenLOBSTER
+# Preserve the identity of historical `grazing=:linear` recipes.
 family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinear
+select_formulation(::FrankenLOBSTERFamily{:saturating}, ::Val{:toymodel}) =
+    FrankenLOBSTERFamily{:toymodel}()
 plankton_roles(::FrankenLOBSTERFamily) = (
     phytoplankton=:P, zooplankton=:Z, bacterioplankton=:H,
 )
@@ -26,6 +30,9 @@ const DEFAULT_SIZE_STRUCTURE = (
     zooplankton=(Z=(n=2, min_esd=6.0, max_esd=12.0, spacing=:linear),),
     bacterioplankton=(H=(n=1, min_esd=0.6, max_esd=0.6, spacing=:linear),),
 )
+# The fitted Blackledge food web uses the same 2P/2Z/1H counts as the full model.
+# P₂ and Z₂ diameters can be varied together through `size_structure`.
+_default_size_structure(::FrankenLOBSTERFamily) = DEFAULT_SIZE_STRUCTURE
 
 _nitrogen_plankton(size_structure) = Plankton(;
     states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure
@@ -137,3 +144,5 @@ default_processes(::FrankenLOBSTERFamily{:linear}) = merge(
     FRANKENLOBSTER_PROCESSES,
     (grazing_Z_on_living=_grazing(LinearGrazing(), (rate=:linear_grazing_rate,)),),
 )
+default_processes(::FrankenLOBSTERFamily{:toymodel}) =
+    default_processes(FrankenLOBSTERFamily(:linear))
