@@ -10,16 +10,9 @@ import Agate.ModelFamilies:
 import Agate.Construction: family_id
 
 struct FrankenLOBSTERFamily{Variant} <: AbstractModelFamily end
-FrankenLOBSTERFamily() = FrankenLOBSTERFamily{:saturating}()
-function FrankenLOBSTERFamily(grazing::Symbol)
-    grazing in (:saturating, :linear) ||
-        throw(ArgumentError("grazing must be :saturating or :linear"))
-    return FrankenLOBSTERFamily{grazing}()
-end
+FrankenLOBSTERFamily() = FrankenLOBSTERFamily{:default}()
 family_id(::FrankenLOBSTERFamily) = :FrankenLOBSTER
-# Preserve the identity of historical `grazing=:linear` recipes.
-family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinear
-select_formulation(::FrankenLOBSTERFamily{:saturating}, ::Val{:toymodel}) =
+select_formulation(::FrankenLOBSTERFamily{:default}, ::Val{:toymodel}) =
     FrankenLOBSTERFamily{:toymodel}()
 plankton_roles(::FrankenLOBSTERFamily) = (
     phytoplankton=:P, zooplankton=:Z, bacterioplankton=:H,
@@ -139,10 +132,8 @@ const FRANKENLOBSTER_PROCESSES = (
     ),
 )
 
-default_processes(::FrankenLOBSTERFamily{:saturating}) = FRANKENLOBSTER_PROCESSES
-default_processes(::FrankenLOBSTERFamily{:linear}) = merge(
+default_processes(::FrankenLOBSTERFamily{:default}) = FRANKENLOBSTER_PROCESSES
+default_processes(::FrankenLOBSTERFamily{:toymodel}) = merge(
     FRANKENLOBSTER_PROCESSES,
     (grazing_Z_on_living=_grazing(LinearGrazing(), (rate=:linear_grazing_rate,)),),
 )
-default_processes(::FrankenLOBSTERFamily{:toymodel}) =
-    default_processes(FrankenLOBSTERFamily(:linear))

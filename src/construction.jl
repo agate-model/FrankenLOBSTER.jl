@@ -10,7 +10,6 @@ end
 function _construction_inputs(;
     size_structure=nothing,
     formulation::Symbol=:default,
-    grazing::Union{Nothing,Symbol}=nothing,
     parameters::NamedTuple=(;),
     settings::NamedTuple=(;),
     grid=nothing,
@@ -19,11 +18,7 @@ function _construction_inputs(;
     sinking_tracers=nothing,
     open_bottom::Union{Nothing,Bool}=nothing,
 )
-    grazing === nothing || formulation === :default || throw(
-        ArgumentError("Specify either formulation or grazing, not both")
-    )
-    # The old grazing keyword keeps its original family identity for recipe replay.
-    family = isnothing(grazing) ? FrankenLOBSTERFamily() : FrankenLOBSTERFamily(grazing)
+    family = FrankenLOBSTERFamily()
     selected = select_formulation(family, Val(formulation))
     open_bottom = something(open_bottom, formulation !== :toymodel)
     _validate_grazing_overrides(parameters)
@@ -43,7 +38,6 @@ end
 
 """
     construct([formulation=:default]; size_structure=nothing,
-                grazing=nothing,
                 parameters=(;), settings=(;),
                 grid=nothing, arch=nothing, scalar_type=nothing,
                 sinking_tracers=nothing, open_bottom=nothing) -> NPDPlankton
@@ -56,7 +50,7 @@ and small and large particulate organic matter (`sPOM`, `bPOM`).
 
 The light-attenuation model supplies `PAR`.
 
-Both named formulations use the calibrated 2P/2Z/1H food web: `P` (0.6, 1.2 μm),
+Both named formulations default to a 2P/2Z/1H community: `P` (0.6, 1.2 μm),
 `Z` (6, 12 μm) and `H` (0.6 μm). The second phytoplankton diameter and its
 associated grazer diameter can be fitted through `size_structure`.
 
@@ -69,7 +63,6 @@ Keywords
 - `formulation=:default`: full model with preferential saturating grazing;
   `:toymodel` selects the calibrated Blackledge-style food web with mass-action
   grazing, P₁-only temperature response, and its historical scientific defaults.
-- `grazing`: legacy keyword for `:saturating` or `:linear` with its original recipe identity.
 - `parameters=(;)`: biological parameter overrides (e.g. the partial
   `(maximum_growth_rate=(P_1=1e-5,),)` override). Shared physiological grazing
   fractions are `zooplankton_assimilation`, `zooplankton_excretion_fraction` and
@@ -93,14 +86,13 @@ end
 construct(formulation::Symbol; kwargs...) = construct(; formulation, kwargs...)
 
 """
-    construct_plus_recipe(; kwargs...) -> plankton, recipe
+    construct_plus_recipe([formulation=:default]; kwargs...) -> plankton, recipe
 
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
 overrides, named formulation, and sinking configuration. Replay supplies the grid,
-architecture, and scalar type separately. Historical `FrankenLOBSTERLinear` recipes
-continue to replay using their original family identity.
+architecture, and scalar type separately.
 """
 function construct_plus_recipe(; kwargs...)
     inputs = _construction_inputs(; kwargs...)
@@ -122,11 +114,7 @@ Provide a `grid` when the recipe configures sinking tracers.
 function construct(
     recipe::Construction.ModelRecipe; grid=nothing, arch=nothing, scalar_type=nothing
 )
-    family = if recipe.family === :FrankenLOBSTERLinear
-        FrankenLOBSTERFamily(:linear)
-    else
-        FrankenLOBSTERFamily()
-    end
+    family = FrankenLOBSTERFamily()
     _validate_grazing_overrides(recipe.parameter_overrides)
     return Integrations.construct_npd_plankton(family, recipe; grid, arch, scalar_type)
 end

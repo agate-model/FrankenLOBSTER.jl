@@ -36,10 +36,10 @@ const _CONTROLLED = (
     bacterioplankton_mortality_rate=(H_1=0.0,),
 )
 
-function _controlled(; parameters=(;), grazing=:saturating, kP=0.0, nitrification_rate=0.0)
-    rate = grazing === :linear ? (linear_grazing_rate=0.0,) : (maximum_predation_rate=0.0,)
-    plankton = FrankenLOBSTER.construct(;
-        grid=_GRID, grazing, parameters=merge(_CONTROLLED, rate, parameters), open_bottom=false,
+function _controlled(; parameters=(;), formulation=:default, kP=0.0, nitrification_rate=0.0)
+    rate = formulation === :toymodel ? (linear_grazing_rate=0.0,) : (maximum_predation_rate=0.0,)
+    plankton = FrankenLOBSTER.construct(formulation;
+        grid=_GRID, parameters=merge(_CONTROLLED, rate, parameters), open_bottom=false,
     )
     detritus = DissolvedParticulate(
         _GRID; dissolved_remineralisation_rate=0.0,
@@ -144,21 +144,25 @@ end
     @test p.grazing_waste_ammonium_fraction isa Float32
     @test direct32.runtime.parameters.assimilation_matrix ≈ fill(0.63f0, 2, 3)
     @test recipe.parameter_overrides.zooplankton_assimilation == 0.65
-    changed = merge(parameters, (zooplankton_excretion_fraction=0.0,))
-    linear, linear_recipe = FrankenLOBSTER.construct_plus_recipe(;
-        grid=_GRID, grazing=:linear, size_structure, parameters=changed, settings,
-        scalar_type=Float32,
+    # The toymodel allows a new food web when the user supplies compatible
+    # palatability for the custom 2P/2Z/2H size structure.
+    changed = merge(parameters, (
+        zooplankton_excretion_fraction=0.0,
+        palatability_matrix=[1.0 0.0 1.0 0.0; 0.0 1.0 0.0 1.0],
+    ))
+    toy, toy_recipe = FrankenLOBSTER.construct_plus_recipe(:toymodel;
+        grid=_GRID, size_structure, parameters=changed, settings, scalar_type=Float32,
     )
-    @test linear_recipe.family === :FrankenLOBSTERLinear
-    @test !hasproperty(linear.runtime.parameters, :grazing_half_saturation)
-    @test linear.runtime.parameters.assimilation_matrix == fill(0.65f0, 2, 4)
-    @test iszero(linear.runtime.parameters.grazing_waste_dom_fraction)
-    @test iszero(linear.runtime.parameters.grazing_waste_ammonium_fraction)
+    @test toy_recipe.family === :FrankenLOBSTER
+    @test toy_recipe.formulation === :toymodel
+    @test !hasproperty(toy.runtime.parameters, :grazing_half_saturation)
+    @test toy.runtime.parameters.assimilation_matrix == fill(0.65f0, 2, 4)
+    @test iszero(toy.runtime.parameters.grazing_waste_dom_fraction)
+    @test iszero(toy.runtime.parameters.grazing_waste_ammonium_fraction)
     @test FrankenLOBSTER.construct(
-        Agate.Construction.decode_recipe(Agate.Construction.encode_recipe(linear_recipe));
+        Agate.Construction.decode_recipe(Agate.Construction.encode_recipe(toy_recipe));
         grid=_GRID, scalar_type=Float32,
-    ).runtime.parameters == linear.runtime.parameters
-    @test_throws ArgumentError FrankenLOBSTER.construct(; grazing=:unsupported)
+    ).runtime.parameters == toy.runtime.parameters
     bad_recipe = Agate.Construction.ModelRecipe(
         recipe.family, recipe.plankton_pfts,
         merge(recipe.parameter_overrides, (assimilation_matrix=0.5,)),
@@ -300,14 +304,14 @@ end
 
     # Same gross grazing calculation, different allocation endpoints. Distinct prey
     # biomasses, consumer rates and Q10 values expose swapped axes or lost products.
-    for grazing in (:saturating, :linear), (y, e, a) in (
+    for formulation in (:default, :toymodel), (y, e, a) in (
         (0.65, 0.2, 0.3), (0.65, 0.0, 0.3), (0.0, 0.2, 0.3),
         (1.0, 0.0, 0.5), (0.65, 1.0, 0.3), (1.0, 1.0, 0.3),
         (0.65, 0.2, 0.0), (0.65, 0.2, 1.0),
     )
-        rate = grazing === :linear ? (linear_grazing_rate=[1.0, 2.0],) :
+        rate = formulation === :toymodel ? (linear_grazing_rate=[1.0, 2.0],) :
             (maximum_predation_rate=[1.0, 2.0], grazing_half_saturation=[1.0, 1.0])
-        bgc = _controlled(; grazing, parameters=merge(rate, (
+        bgc = _controlled(; formulation, parameters=merge(rate, (
             bacterial_uptake_q10=2.0, grazing_q10=(Z_1=2.0, Z_2=3.0),
             palatability_matrix=[1.0 0.0 1.0; 0.0 1.0 0.0],
             zooplankton_assimilation=y, zooplankton_excretion_fraction=e,
@@ -323,8 +327,8 @@ end
             fields = _fields(; T, DOM=3.0, P_1=1.0, P_2=2.0, H_1=3.0, Z_1=2.0, Z_2=1.0)
             ΔT = (T - 20) / 10
             uptake = 4.5 * 2.0^ΔT
-            g1 = 2 * 2.0^ΔT / (grazing === :linear ? 1 : 5)
-            g2 = 4 * 3.0^ΔT / (grazing === :linear ? 1 : 3)
+            g1 = 2 * 2.0^ΔT / (formulation === :toymodel ? 1 : 5)
+            g2 = 4 * 3.0^ΔT / (formulation === :toymodel ? 1 : 3)
             G = 4g1 + g2
             excretion = y * e * G
             egestion = (1 - y) * G

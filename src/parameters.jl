@@ -107,9 +107,7 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
     bacterial_affinity = law(0.04284, 0.65)
 
     grazing_rate = Parameter(diameter_default(law(15.9 / day, -0.16)))
-    grazing_parameters = if family isa Union{
-        FrankenLOBSTERFamily{:linear}, FrankenLOBSTERFamily{:toymodel}
-    }
+    grazing_parameters = if family isa FrankenLOBSTERFamily{:toymodel}
         (linear_grazing_rate=grazing_rate,)
     else
         (maximum_predation_rate=grazing_rate, grazing_half_saturation=Parameter(1.0))

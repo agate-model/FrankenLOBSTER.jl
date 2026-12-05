@@ -31,19 +31,10 @@ using Test
     @test p.palatability_matrix == Float32[1 0 1; 0 1 0]
     @test toy.settings == standard.settings == (chlorophyll_ratio=1.31f0, carbon_ratio=6.56f0)
 
-    # Verify the preset against the pre-existing calibrated model definition.
-    historical = FrankenLOBSTER.construct(;
-        grazing=:linear, scalar_type=Float32, open_bottom=false,
-        parameters=(;
-            light_half_saturation=55.0, ammonia_half_saturation=1e12,
-            nitrate_ammonia_inhibition=0.0,
-            temperature_q10=(P_1=1.88, P_2=1.0),
-            phytoplankton_exudation_fraction=0.0,
-            zooplankton_excretion_fraction=0.0,
-            palatability_matrix=[1.0 0.0 1.0; 0.0 1.0 0.0],
-        ),
-    )
-    @test p == historical.runtime.parameters
+    @test standard.runtime.parameters.light_half_saturation == fill(33f0, 2)
+    @test standard.runtime.parameters.ammonia_half_saturation != p.ammonia_half_saturation
+    @test hasproperty(standard.runtime.parameters, :grazing_half_saturation)
+    @test FrankenLOBSTER.construct(; scalar_type=Float32).runtime.parameters == standard.runtime.parameters
 
     # The second phytoplankton diameter is fitted, with Z₂ = 10 P₂.
     sizes = (
@@ -81,24 +72,5 @@ using Test
     @test FrankenLOBSTER.construct(; formulation=:toymodel, scalar_type=Float32).runtime.parameters == p
     @test_throws r"unknown model formulation" FrankenLOBSTER.construct(:linear)
     @test_throws r"unknown model formulation" FrankenLOBSTER.construct(:unknown)
-    @test_throws ArgumentError FrankenLOBSTER.construct(; formulation=:toymodel, grazing=:linear)
-
-    # Legacy grazing=:linear is supported only through its historical keyword API.
-    legacy, old_recipe = FrankenLOBSTER.construct_plus_recipe(; grazing=:linear, scalar_type=Float32)
-    @test old_recipe.family === :FrankenLOBSTERLinear
-    @test old_recipe.formulation === :default
-    @test FrankenLOBSTER.construct(
-        C.decode_recipe(C.encode_recipe(old_recipe)); scalar_type=Float32
-    ).runtime.parameters == legacy.runtime.parameters
-    # Schema-v0.3 fixtures omitted the formulation field entirely.
-    v03 = C.encode_recipe(old_recipe)
-    v03["schema"] = "agate.model_recipe.v0.3"
-    delete!(v03, "formulation")
-    v03["content_hash"] = C._recipe_hash(
-        :FrankenLOBSTERLinear, v03["realization"];
-        schema="agate.model_recipe.v0.3",
-    )
-    @test FrankenLOBSTER.construct(
-        C.decode_recipe(v03); scalar_type=Float32
-    ).runtime.parameters == legacy.runtime.parameters
+    @test_throws MethodError FrankenLOBSTER.construct(; grazing=:linear)
 end
