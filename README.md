@@ -34,7 +34,10 @@ Both `:default` and `:toymodel` use a 2P/2Z/1H community. `:default` uses
 saturating grazing; `:toymodel` selects the calibrated mass-action grazing,
 prescribed food web, and scientific defaults. `size_structure`, `parameters`,
 `settings`, `sinking_tracers`, and `open_bottom` are recorded in the recipe
-alongside the formulation.
+alongside the formulation. The two scientific presets are maintained in
+[`src/default.jl`](src/default.jl) and [`src/toymodel.jl`](src/toymodel.jl): each
+specifies its own PFTs, processes, complete numerical parameter defaults, and
+settings, with shared construction helpers in `definition.jl` and `parameters.jl`.
 
 The [Agate documentation](https://agate-model.github.io/Agate.jl/dev/)
 contains the end-to-end FrankenLOBSTER/OceanBioME tutorial.

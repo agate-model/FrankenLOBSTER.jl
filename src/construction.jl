@@ -20,7 +20,7 @@ function _construction_inputs(;
 )
     family = FrankenLOBSTERFamily()
     selected = select_formulation(family, Val(formulation))
-    open_bottom = something(open_bottom, formulation !== :toymodel)
+    open_bottom = something(open_bottom, _default_open_bottom(selected))
     _validate_grazing_overrides(parameters)
     plankton_pfts = Construction.plankton_realization(
         selected, isnothing(size_structure) ? _default_size_structure(selected) : size_structure

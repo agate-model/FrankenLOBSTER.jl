@@ -32,6 +32,8 @@ using Test
     @test toy.settings == standard.settings == (chlorophyll_ratio=1.31f0, carbon_ratio=6.56f0)
 
     @test standard.runtime.parameters.light_half_saturation == fill(33f0, 2)
+    @test standard.runtime.parameters.maximum_growth_rate ≈ p.maximum_growth_rate
+    @test standard.runtime.parameters.nitrate_half_saturation ≈ p.nitrate_half_saturation
     @test standard.runtime.parameters.ammonia_half_saturation != p.ammonia_half_saturation
     @test hasproperty(standard.runtime.parameters, :grazing_half_saturation)
     @test FrankenLOBSTER.construct(; scalar_type=Float32).runtime.parameters == standard.runtime.parameters
@@ -48,6 +50,7 @@ using Test
         settings=(carbon_ratio=8.0,), scalar_type=Float32,
     )
     @test I.plankton_tracers(modified) == I.plankton_tracers(toy)
+    @test modified.runtime.parameters.light_half_saturation == fill(42f0, 2)
     @test modified.runtime.parameters.palatability_matrix == p.palatability_matrix
     @test modified.runtime.parameters.linear_grazing_rate[2] != p.linear_grazing_rate[2]
     @test modified.runtime.parameters.assimilation_matrix ≈ fill(0.65f0, 2, 3)

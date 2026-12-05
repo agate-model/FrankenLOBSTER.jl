@@ -7,24 +7,6 @@ using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
 using Agate.Parameters: AllometricPalatability
 using Agate.Components: component_entities
 
-setting_definitions(::FrankenLOBSTERFamily) = (
-    chlorophyll_ratio=ModelSetting(1.31; domain=:nonnegative),
-    carbon_ratio=ModelSetting(6.56; domain=:positive),
-)
-# Scientific starting values from the 2P/2Z/1H mass-action Blackledge calibration.
-# P₂ size, physiological rates and all settings remain explicitly overridable.
-_formulation_parameters(::FrankenLOBSTERFamily) = (;)
-_formulation_parameters(::FrankenLOBSTERFamily{:toymodel}) = (
-    light_half_saturation=Parameter(55.0),
-    ammonia_half_saturation=Parameter(1e12),
-    nitrate_ammonia_inhibition=Parameter(0.0),
-    temperature_q10=Parameter([1.88, 1.0]),
-    phytoplankton_exudation_fraction=Parameter(0.0),
-    zooplankton_excretion_fraction=ConstructionParameter(0.0),
-    # Rows Z₁,Z₂; columns P₁,P₂,H₁. Exact prescribed calibration food web.
-    palatability_matrix=Parameter([1.0 0.0 1.0; 0.0 1.0 0.0]),
-)
-
 const _GRAZING_TRAITS = (
     :zooplankton_assimilation, :zooplankton_excretion_fraction,
     :ammonium_fraction_of_zooplankton_excretion,
@@ -89,8 +71,8 @@ function derive_default(::GrazingAllocation{Destination}, _owner, layout, p::Nam
     return getproperty(_grazing_weights(p), Destination)
 end
 
-"""LOBSTER3-like defaults expressed through Agate size-trait machinery."""
-function parameter_definitions(family::FrankenLOBSTERFamily)
+"""Turn formulation-owned numerical defaults into Agate parameter definitions."""
+function _parameter_specs(values; grazing_parameters, palatability)
     day = 86400
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
     split_law(prefactor, small_exponent, large_exponent) = AllometricParam(
@@ -100,56 +82,50 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
 
     # FrankenLOBSTER combines size-dependent traits with Monod light and LOBSTER nutrient responses.
     # Continuous Follett/Blackledge growth scaling, with K_N proportional to growth * V^0.37.
-    maximum_growth = split_law(1.2066 / day, 0.28, -0.10)
-    nitrate_affinity = split_law(0.028154, 0.65, 0.27)
-    ammonia_affinity = split_law(0.5 * 0.028154, 0.65, 0.27)
-    bacterial_uptake = law(1.836 / day, 0.28)
-    bacterial_affinity = law(0.04284, 0.65)
+    maximum_growth = split_law(values.growth[1] / day, values.growth[2], values.growth[3])
+    nitrate_affinity = split_law(values.nitrate_affinity...)
+    ammonia_half_saturation = values.ammonia_half_saturation isa Tuple ?
+        diameter_default(split_law(values.ammonia_half_saturation...)) :
+        values.ammonia_half_saturation
+    bacterial_uptake = law(values.bacterial_uptake[1] / day, values.bacterial_uptake[2])
+    bacterial_affinity = law(values.bacterial_affinity...)
 
-    grazing_rate = Parameter(diameter_default(law(15.9 / day, -0.16)))
-    grazing_parameters = if family isa FrankenLOBSTERFamily{:toymodel}
-        (linear_grazing_rate=grazing_rate,)
-    else
-        (maximum_predation_rate=grazing_rate, grazing_half_saturation=Parameter(1.0))
-    end
-
-    return merge((;
+    return (;
         maximum_growth_rate=Parameter(diameter_default(maximum_growth)),
         nitrate_half_saturation=Parameter(diameter_default(nitrate_affinity)),
-        ammonia_half_saturation=Parameter(diameter_default(ammonia_affinity)),
-        nitrate_ammonia_inhibition=Parameter(3.0),
-        light_half_saturation=Parameter(33.0),
-        temperature_q10=Parameter(1.88),
-        reference_temperature=Parameter(20.0),
-        phytoplankton_exudation_fraction=Parameter(0.05),
-        ammonium_fraction_of_exudate=Parameter(0.75),
-        phytoplankton_mortality_rate=Parameter(5.8e-7),
-        phytoplankton_mortality_q10=Parameter(1.0),
-        phytoplankton_linear_mortality_rate=Parameter(0.0),
-        phytoplankton_linear_mortality_q10=Parameter(1.0),
-        zooplankton_mortality_rate=Parameter(2.31e-6),
-        zooplankton_mortality_q10=Parameter(1.0),
-        zooplankton_linear_mortality_rate=Parameter(0.0),
-        zooplankton_linear_mortality_q10=Parameter(1.0),
+        ammonia_half_saturation=Parameter(ammonia_half_saturation),
+        nitrate_ammonia_inhibition=Parameter(values.nitrate_ammonia_inhibition),
+        light_half_saturation=Parameter(values.light_half_saturation),
+        temperature_q10=Parameter(values.temperature_q10 isa AbstractArray ?
+            copy(values.temperature_q10) : values.temperature_q10),
+        reference_temperature=Parameter(values.reference_temperature),
+        phytoplankton_exudation_fraction=Parameter(values.phytoplankton_exudation_fraction),
+        ammonium_fraction_of_exudate=Parameter(values.ammonium_fraction_of_exudate),
+        phytoplankton_mortality_rate=Parameter(values.phytoplankton_mortality_rate),
+        phytoplankton_mortality_q10=Parameter(values.phytoplankton_mortality_q10),
+        phytoplankton_linear_mortality_rate=Parameter(values.phytoplankton_linear_mortality_rate),
+        phytoplankton_linear_mortality_q10=Parameter(values.phytoplankton_linear_mortality_q10),
+        zooplankton_mortality_rate=Parameter(values.zooplankton_mortality_rate),
+        zooplankton_mortality_q10=Parameter(values.zooplankton_mortality_q10),
+        zooplankton_linear_mortality_rate=Parameter(values.zooplankton_linear_mortality_rate),
+        zooplankton_linear_mortality_q10=Parameter(values.zooplankton_linear_mortality_q10),
         bacterial_maximum_uptake_rate=Parameter(diameter_default(bacterial_uptake)),
-        bacterial_uptake_q10=Parameter(1.0),
+        bacterial_uptake_q10=Parameter(values.bacterial_uptake_q10),
         bacterial_dom_half_saturation=Parameter(DerivedDefault(
             BroadcastConsumerAcrossResources(); deps=(:bacterial_dom_affinity_trait,)
         )),
-        bacterial_substrate_preference=Parameter(1.0),
-        bacterial_assimilation=Parameter(0.1),
-        bacterioplankton_mortality_rate=Parameter(5.8e-7),
-        bacterioplankton_mortality_q10=Parameter(1.0),
-        bacterioplankton_linear_mortality_rate=Parameter(0.0),
-        bacterioplankton_linear_mortality_q10=Parameter(1.0),
+        bacterial_substrate_preference=Parameter(values.bacterial_substrate_preference),
+        bacterial_assimilation=Parameter(values.bacterial_assimilation),
+        bacterioplankton_mortality_rate=Parameter(values.bacterioplankton_mortality_rate),
+        bacterioplankton_mortality_q10=Parameter(values.bacterioplankton_mortality_q10),
+        bacterioplankton_linear_mortality_rate=Parameter(values.bacterioplankton_linear_mortality_rate),
+        bacterioplankton_linear_mortality_q10=Parameter(values.bacterioplankton_linear_mortality_q10),
         grazing_parameters...,
-        grazing_q10=Parameter(1.0),
-        palatability_matrix=Parameter(DerivedDefault(
-            AllometricPalatability(); deps=(:optimum_predator_prey_ratio, :specificity)
-        )),
-        zooplankton_assimilation=ConstructionParameter(0.7),
-        zooplankton_excretion_fraction=ConstructionParameter(0.10),
-        ammonium_fraction_of_zooplankton_excretion=ConstructionParameter(0.5),
+        grazing_q10=Parameter(values.grazing_q10),
+        palatability_matrix=palatability,
+        zooplankton_assimilation=ConstructionParameter(values.zooplankton_assimilation),
+        zooplankton_excretion_fraction=ConstructionParameter(values.zooplankton_excretion_fraction),
+        ammonium_fraction_of_zooplankton_excretion=ConstructionParameter(values.ammonium_fraction_of_zooplankton_excretion),
         assimilation_matrix=Parameter(DerivedDefault(
             GrazingAllocation{:eta}(); deps=_GRAZING_TRAITS,
         )),
@@ -160,11 +136,15 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
             GrazingAllocation{:ammonium}(); deps=_GRAZING_TRAITS,
         )),
         optimum_predator_prey_ratio=ConstructionParameter(
-            diameter_default(10.0); axes=:plankton
+            diameter_default(values.optimum_predator_prey_ratio); axes=:plankton
         ),
-        specificity=ConstructionParameter(diameter_default(0.3); axes=:plankton),
+        specificity=ConstructionParameter(diameter_default(values.specificity); axes=:plankton),
         bacterial_dom_affinity_trait=ConstructionParameter(
             diameter_default(bacterial_affinity); axes=:plankton
         ),
-    ), _formulation_parameters(family))
+    )
 end
+
+_grazing_rate_parameter(grazing) = Parameter(DiameterIndexedVectorDefault(
+    AllometricParam(PowerLaw(); prefactor=grazing[1] / 86400, exponent=grazing[2]); default=0,
+))
