@@ -1,3 +1,5 @@
+using Oceananigans.Units: day
+
 """Full FrankenLOBSTER formulation with preferential saturating grazing."""
 const DEFAULT_SIZE_STRUCTURE = (
     phytoplankton=(P=(n=2, min_esd=0.6, max_esd=1.2, spacing=:linear),),
@@ -18,12 +20,12 @@ default_processes(::FrankenLOBSTERFamily{:default}) = DEFAULT_PROCESSES
 
 # Independent scientific defaults: changing this formulation does not alter the other.
 const DEFAULT_PARAMETER_VALUES = (
-    growth=(1.2066, 0.28, -0.10),  # per day; low/high volume exponents
+    growth=(1.2066 / day, 0.28, -0.10),  # low/high volume exponents
     nitrate_affinity=(0.028154, 0.65, 0.27),
     ammonia_half_saturation=(0.5 * 0.028154, 0.65, 0.27),
-    bacterial_uptake=(1.836, 0.28),  # per day
+    bacterial_uptake=(1.836 / day, 0.28),
     bacterial_affinity=(0.04284, 0.65),
-    grazing=(15.9, -0.16),  # per day; volume exponent
+    grazing=(15.9 / day, -0.16),  # volume exponent
     grazing_half_saturation=1.0,
     nitrate_ammonia_inhibition=3.0,
     light_half_saturation=33.0,

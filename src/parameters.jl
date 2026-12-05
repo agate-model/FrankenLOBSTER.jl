@@ -73,7 +73,6 @@ end
 
 """Turn formulation-owned numerical defaults into Agate parameter definitions."""
 function _parameter_specs(values; grazing_parameters, palatability)
-    day = 86400
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
     split_law(prefactor, small_exponent, large_exponent) = AllometricParam(
         SplitPowerLaw(); prefactor, breakpoint=3.0, small_exponent, large_exponent,
@@ -82,12 +81,12 @@ function _parameter_specs(values; grazing_parameters, palatability)
 
     # FrankenLOBSTER combines size-dependent traits with Monod light and LOBSTER nutrient responses.
     # Continuous Follett/Blackledge growth scaling, with K_N proportional to growth * V^0.37.
-    maximum_growth = split_law(values.growth[1] / day, values.growth[2], values.growth[3])
+    maximum_growth = split_law(values.growth...)
     nitrate_affinity = split_law(values.nitrate_affinity...)
     ammonia_half_saturation = values.ammonia_half_saturation isa Tuple ?
         diameter_default(split_law(values.ammonia_half_saturation...)) :
         values.ammonia_half_saturation
-    bacterial_uptake = law(values.bacterial_uptake[1] / day, values.bacterial_uptake[2])
+    bacterial_uptake = law(values.bacterial_uptake...)
     bacterial_affinity = law(values.bacterial_affinity...)
 
     return (;
@@ -146,5 +145,5 @@ function _parameter_specs(values; grazing_parameters, palatability)
 end
 
 _grazing_rate_parameter(grazing) = Parameter(DiameterIndexedVectorDefault(
-    AllometricParam(PowerLaw(); prefactor=grazing[1] / 86400, exponent=grazing[2]); default=0,
+    AllometricParam(PowerLaw(); prefactor=grazing[1], exponent=grazing[2]); default=0,
 ))
