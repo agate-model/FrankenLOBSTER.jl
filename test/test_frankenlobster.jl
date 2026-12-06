@@ -121,6 +121,7 @@ end
     end
 
     I = Agate.Introspection
+    @test I.plankton_diameters(direct32) == Float32[0.6, 1.2, 6.0, 12.0, 0.6]
     for inspect in (
         I.model_settings, I.pfts, I.parameter_names, I.plankton_tracers,
         I.plankton_diameters, I.model_summary,

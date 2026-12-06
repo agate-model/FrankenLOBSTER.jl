@@ -24,7 +24,7 @@ plankton_roles(::FrankenLOBSTERFamily) = (
 const DEFAULT_SIZE_STRUCTURE = (
     phytoplankton=(P=(n=2, min_esd=0.6, max_esd=1.2, spacing=:linear),),
     zooplankton=(Z=(n=2, min_esd=6.0, max_esd=12.0, spacing=:linear),),
-    bacterioplankton=(H=(n=1, min_esd=0.6, max_esd=0.6, spacing=:linear),),
+    bacterioplankton=(; H=[0.6]),
 )
 
 _nitrogen_plankton(size_structure) = Plankton(;
