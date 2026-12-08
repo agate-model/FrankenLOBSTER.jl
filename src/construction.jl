@@ -40,7 +40,7 @@ end
 Construct a size-structured phytoplankton, zooplankton, and heterotrophic bacterioplankton
 community for composition with OceanBioME's `LOBSTER` nutrient and detritus model.
 The returned `Agate.Integrations.NPDPlankton` wraps the compiled Agate runtime, while
-OceanBioME manages nutrient (`NO₃`, `NH₄`), and dissolved organic matter (`DOM`), 
+OceanBioME manages nutrient (`NO₃`, `NH₄`), and dissolved organic matter (`DOM`),
 and small and large particulate organic matter (`sPOM`, `bPOM`).
 
 The light-attenuation model supplies `PAR`.
@@ -51,8 +51,7 @@ sizes: 6 and 12 μm), and `H` (one size: 0.6 μm).
 Keywords
 --------
 - `size_structure`: a NamedTuple with `phytoplankton`, `zooplankton`, and
-  `bacterioplankton` PFT mappings. Each PFT accepts an explicit diameter vector or
-  a range `(n, min_esd, max_esd, spacing)`.
+  `bacterioplankton` PFT mappings, with explicit diameter vectors in μm.
 - `grazing=:saturating`: preferential grazing; `:linear` selects exact mass-action
   grazing with `linear_grazing_rate` instead of `maximum_predation_rate` and
   `grazing_half_saturation`.
@@ -60,7 +59,9 @@ Keywords
   `(maximum_growth_rate=(P_1=1e-5,),)` override). Shared physiological grazing
   fractions are `zooplankton_assimilation`, `zooplankton_excretion_fraction` and
   `ammonium_fraction_of_zooplankton_excretion`; net yield and waste fractions
-  are derived from these inputs.
+  are derived from these inputs. Parker (1993) nitrate inhibition and Monod
+  ammonium uptake share `ammonia_half_saturation`; both nitrogen half-saturation
+  parameters must be positive.
 - `settings=(;)`: model-level conversion-factor overrides. The defaults are
   `chlorophyll_ratio=1.31` and `carbon_ratio=6.56`.
 - `grid=nothing`: Oceananigans grid; required when configuring `sinking_tracers`.
@@ -82,8 +83,9 @@ end
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
-overrides, grazing formulation (via family identity), and sinking configuration. Replay supplies the grid, architecture, and scalar
-type separately.
+overrides, Parker nitrogen uptake and the grazing formulation (via family identity),
+and sinking configuration. Replay supplies the grid, architecture, and scalar type
+separately.
 """
 function construct_plus_recipe(; kwargs...)
     inputs = _construction_inputs(; kwargs...)
@@ -103,7 +105,7 @@ Provide a `grid` when the recipe configures sinking tracers.
 function construct(
     recipe::Construction.ModelRecipe; grid=nothing, arch=nothing, scalar_type=nothing
 )
-    family = if recipe.family === :FrankenLOBSTERLinear
+    family = if recipe.family === :FrankenLOBSTERLinearParker1993
         FrankenLOBSTERFamily(:linear)
     else
         FrankenLOBSTERFamily()

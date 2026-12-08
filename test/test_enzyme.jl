@@ -9,10 +9,10 @@ using Oceananigans.Biogeochemistry:
 @testset "Enzyme FrankenLOBSTER Agate-core gradients" begin
     bgc = FrankenLOBSTER.construct(; scalar_type=Float64).runtime
     active = Agate.Runtime.active_parameters(
-        bgc; maximum_growth_rate=(:P_1,), nitrate_ammonia_inhibition=true
+        bgc; maximum_growth_rate=(:P_1,), ammonia_half_saturation=(:P_1,)
     )
     state = (
-        NO₃=2.0, NH₄=0.2, DOM=0.1,
+        NO₃=0.01, NH₄=0.005, DOM=0.1,
         solid_waste=0.0, inorganic_waste=0.0, dissolved_waste=0.0,
         P_1=0.02, P_2=0.01, Z_1=0.005, Z_2=0.005, H_1=0.01,
     )

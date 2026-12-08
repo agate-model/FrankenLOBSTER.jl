@@ -2,7 +2,7 @@ using Agate.ModelFamilies: AbstractModelFamily
 using Agate.Components: Plankton, Pool
 using Agate.Processes:
     Growth, Light, Consumption, Mortality, Products,
-    NutrientResponse, Monod, InhibitedMonod, Temperature, Q10, PreferentialGrazing, LinearGrazing,
+    NutrientResponse, Monod, Parker1993, Temperature, Q10, PreferentialGrazing, LinearGrazing,
     HeterotrophicConsumption, LinearMortality, QuadraticMortality
 
 import Agate.ModelFamilies: default_components, default_processes, plankton_roles
@@ -15,15 +15,15 @@ function FrankenLOBSTERFamily(grazing::Symbol)
         throw(ArgumentError("grazing must be :saturating or :linear"))
     return FrankenLOBSTERFamily{grazing}()
 end
-family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTER
-family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinear
+family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTERParker1993
+family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinearParker1993
 plankton_roles(::FrankenLOBSTERFamily) = (
     phytoplankton=:P, zooplankton=:Z, bacterioplankton=:H,
 )
 
 const DEFAULT_SIZE_STRUCTURE = (
-    phytoplankton=(P=(n=2, min_esd=0.6, max_esd=1.2, spacing=:linear),),
-    zooplankton=(Z=(n=2, min_esd=6.0, max_esd=12.0, spacing=:linear),),
+    phytoplankton=(; P=[0.6, 1.2]),
+    zooplankton=(; Z=[6.0, 12.0]),
     bacterioplankton=(; H=[0.6]),
 )
 
@@ -86,8 +86,11 @@ end
 
 const FRANKENLOBSTER_PROCESSES = (
     nitrate_growth_P=_p_growth(:NO₃, NutrientResponse(
-        InhibitedMonod(); resource=:NO₃, inhibitor=:NH₄,
-        bindings=(half_saturation=:nitrate_half_saturation, inhibition=:nitrate_ammonia_inhibition),
+        Parker1993(); resource=:NO₃, inhibitor=:NH₄,
+        bindings=(
+            half_saturation=:nitrate_half_saturation,
+            inhibitor_half_saturation=:ammonia_half_saturation,
+        ),
     )),
     ammonia_growth_P=_p_growth(:NH₄, NutrientResponse(
         Monod(); resource=:NH₄, bindings=(half_saturation=:ammonia_half_saturation,)

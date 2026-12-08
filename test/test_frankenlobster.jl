@@ -1,5 +1,7 @@
 using Test
 using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Diagnostics:
+    biogeochemical_diagnostics, NPP, Growth, GrowthRelease, GrazingLoss, MortalityLoss
 using Oceananigans.Architectures: CPU
 using Oceananigans.Grids: RectilinearGrid
 using Oceananigans.Fields: ConstantField, ZeroField, interior
@@ -26,7 +28,7 @@ end
 
 const _CONTROLLED = (
     maximum_growth_rate=(P_1=1.0, P_2=1.0), nitrate_half_saturation=(P_1=1.0, P_2=1.0),
-    ammonia_half_saturation=(P_1=1.0, P_2=1.0), nitrate_ammonia_inhibition=0.1,
+    ammonia_half_saturation=(P_1=2.0, P_2=0.5),
     light_half_saturation=(P_1=1.0, P_2=1.0),
     temperature_q10=(P_1=2.0, P_2=2.0), reference_temperature=20.0,
     phytoplankton_mortality_rate=(P_1=0.0, P_2=0.0),
@@ -74,7 +76,7 @@ end
     decoded = Agate.Construction.decode_recipe(encoded)
     replayed = FrankenLOBSTER.construct(decoded; grid=_GRID, arch=CPU(), scalar_type=Float32)
     wrong_family = Agate.Construction.ModelRecipe(
-        :Other, recipe.plankton_pfts, recipe.parameter_overrides, recipe.setting_overrides,
+        :FrankenLOBSTER, recipe.plankton_pfts, recipe.parameter_overrides, recipe.setting_overrides,
         recipe.sinking_tracers, recipe.open_bottom,
     )
     @test_throws r"Recipe family" FrankenLOBSTER.construct(wrong_family)
@@ -112,7 +114,7 @@ end
     @test all(t -> t in required_biogeochemical_tracers(bgc), (:NO₃, :NH₄, :DOM, :sPOM, :bPOM, :T))
     @test chlorophyll(plankton, (tracers=(nano_1=_cell(2.0), pico_1=_cell(1.0)),))[1, 1, 1] ≈ 4.5
     @test recipe.setting_overrides == settings
-    @test encoded["family"] == "FrankenLOBSTER"
+    @test encoded["family"] == "FrankenLOBSTERParker1993"
     @test encoded["realization"]["setting_overrides"]["chlorophyll_ratio"] == 1.5
     mktemp() do path, io
         close(io)
@@ -150,8 +152,9 @@ end
         grid=_GRID, grazing=:linear, size_structure, parameters=changed, settings,
         scalar_type=Float32,
     )
-    @test linear_recipe.family === :FrankenLOBSTERLinear
+    @test linear_recipe.family === :FrankenLOBSTERLinearParker1993
     @test !hasproperty(linear.runtime.parameters, :grazing_half_saturation)
+    @test !hasproperty(p, :nitrate_ammonia_inhibition)
     @test linear.runtime.parameters.assimilation_matrix == fill(0.65f0, 2, 4)
     @test iszero(linear.runtime.parameters.grazing_waste_dom_fraction)
     @test iszero(linear.runtime.parameters.grazing_waste_ammonium_fraction)
@@ -172,6 +175,8 @@ end
     @test_throws ArgumentError FrankenLOBSTER.construct(sinking_tracers=(P_1=0.1,))
     for parameters in (
         (grazing_q10=0.0,), (phytoplankton_linear_mortality_rate=-1.0,),
+        (nitrate_ammonia_inhibition=3.0,), (nitrate_half_saturation=0.0,),
+        (ammonia_half_saturation=0.0,),
         (zooplankton_linear_mortality_q10=0.0,),
         (zooplankton_excretion_rate=0.0,), (grazing_dissolved_fraction=0.0,),
         (phytoplankton_mortality_dissolved_fraction=0.0,),
@@ -282,9 +287,18 @@ end
           [0.5, 0.95 * gross, 0.0375 * gross, 0.0125 * gross]
     @test [uptake(:NO₃, nitrate, (PAR=_cell(I),)) for I in (0.0, 3.0)] ≈ [0.0, 0.75]
 
-    mixed = _fields(; NO₃=10.0, NH₄=10.0, P_1=2.0)
-    @test uptake(:NO₃, mixed) + uptake(:NH₄, mixed) ≈
-          10 / 11 * (exp(-1) + 1)
+    # The controlled maximum uptake times light limitation is one for biomass 2.
+    # Distinct ammonium half-saturations expose incorrect sharing or plankton axes.
+    for (tracer, KA) in ((:P_1, 2.0), (:P_2, 0.5)), (N, A) in (
+        (0.0, 0.0), (1.0, 0.0), (0.0, KA), (1.0, KA), (10.0, 10.0),
+    )
+        fields = merge(_fields(; NO₃=N, NH₄=A), NamedTuple{(tracer,)}((_cell(2.0),)))
+        actual = (uptake(:NO₃, fields), uptake(:NH₄, fields))
+        expected = (N / (1 + N) * KA / (KA + A), A / (KA + A))
+        @test collect(actual) ≈ collect(expected)
+        @test all(>=(0), actual) && sum(actual) <= 1 + eps(Float64)
+        @test tendency(tracer, fields) ≈ 0.95 * sum(expected)
+    end
     @test [tendency(t, _fields(; DOM=3.0, H_1=2.0)) for t in (:DOM, :H_1, :NH₄)] ≈ [-3.0, 0.75, 2.25]
 
     selective_temperature = _controlled(; parameters=(temperature_q10=(P_1=2.0, P_2=1.0),))
@@ -403,6 +417,37 @@ end
     end
     @test all(isfinite, fluxes)
     @test isapprox(sum(fluxes), 0.0; atol=1e-12)
+
+    # Reuse the mixed-nitrogen, nonzero-grazer fixture to verify the public
+    # rate diagnostics needed by calibration, even at zero focal biomass.
+    plankton = bgc.plankton
+    runtime = plankton.runtime
+    p = runtime.parameters
+    s = (;
+        (name => (hasproperty(state, name) ? only(state[name]) : 0.0)
+         for name in required_biogeochemical_tracers(runtime))...,
+    )
+    auxiliary = (PAR=1.0, T=only(state.T))
+    selectors = (NPP, Growth, GrowthRelease, GrazingLoss, MortalityLoss)
+    specific = biogeochemical_diagnostics(plankton, selectors; tracer=:P_1, specific=true)
+    absolute = biogeochemical_diagnostics(plankton, selectors; tracer=:P_1)
+    ΔT = (auxiliary.T - 20) / 10
+    # Independent expectations from the controlled growth and loss parameters.
+    production = 0.5 * 2.0^ΔT * (
+        s.NO₃ / (1 + s.NO₃) * 2 / (2 + s.NH₄) + s.NH₄ / (2 + s.NH₄)
+    )
+    palatability = p.palatability_matrix
+    for P_1 in (s.P_1, 0.0)
+        inputs = merge(s, (; P_1))
+        food = palatability * [P_1, s.P_2, s.H_1]
+        grazing = 1.5^ΔT * sum(
+            palatability[:, 1] .* [s.Z_1, 0.5 * s.Z_2] ./ (p.grazing_half_saturation .+ food)
+        )
+        mortality = 0.02 * 2.0^ΔT + 0.01 * 1.5^ΔT * P_1
+        expected = [production, 0.95 * production, 0.05 * production, grazing, mortality]
+        @test collect(values(specific(plankton, inputs; auxiliary))) ≈ expected
+        @test collect(values(absolute(plankton, inputs; auxiliary))) ≈ expected .* P_1
+    end
 
     # Integrate the full host reaction system with all inorganic pools dynamic.
     # A short explicit step is sufficient for this controlled-rate fixture.
