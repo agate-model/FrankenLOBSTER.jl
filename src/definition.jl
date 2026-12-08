@@ -15,15 +15,15 @@ function FrankenLOBSTERFamily(grazing::Symbol)
         throw(ArgumentError("grazing must be :saturating or :linear"))
     return FrankenLOBSTERFamily{grazing}()
 end
-family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTERParker1993
-family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinearParker1993
+family_id(::FrankenLOBSTERFamily{:saturating}) = :FrankenLOBSTER
+family_id(::FrankenLOBSTERFamily{:linear}) = :FrankenLOBSTERLinear
 plankton_roles(::FrankenLOBSTERFamily) = (
     phytoplankton=:P, zooplankton=:Z, bacterioplankton=:H,
 )
 
 const DEFAULT_SIZE_STRUCTURE = (
-    phytoplankton=(; P=[0.6, 1.2]),
-    zooplankton=(; Z=[6.0, 12.0]),
+    phytoplankton=(P=(n=2, min_esd=0.6, max_esd=1.2, spacing=:linear),),
+    zooplankton=(Z=(n=2, min_esd=6.0, max_esd=12.0, spacing=:linear),),
     bacterioplankton=(; H=[0.6]),
 )
 

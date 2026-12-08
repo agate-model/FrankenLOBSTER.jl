@@ -96,7 +96,7 @@ end
     @test any(v -> v < 0, Array(interior(sinking)))
     @test biogeochemical_drift_velocity(npd, Val(:pico_1)).w == ZeroField()
 
-    @test recipe.family === :FrankenLOBSTERParker1993
+    @test recipe.family === :FrankenLOBSTER
     @test recipe.setting_overrides == settings
     mktemp() do path, io
         close(io)
@@ -106,17 +106,17 @@ end
         replayed = FrankenLOBSTER.construct(decoded; grid, scalar_type=Float32)
         @test (replayed.runtime.parameters, replayed.settings) == (p, plankton.settings)
     end
-    old_recipe = Agate.Construction.ModelRecipe(
-        :FrankenLOBSTER, recipe.plankton_pfts, recipe.parameter_overrides, recipe.setting_overrides,
+    wrong_family = Agate.Construction.ModelRecipe(
+        :Other, recipe.plankton_pfts, recipe.parameter_overrides, recipe.setting_overrides,
         recipe.sinking_tracers, recipe.open_bottom,
     )
-    @test_throws r"Recipe family" FrankenLOBSTER.construct(old_recipe)
+    @test_throws r"Recipe family" FrankenLOBSTER.construct(wrong_family)
 
     linear, recipe = FrankenLOBSTER.construct_plus_recipe(;
         grazing=:linear, scalar_type=Float64,
         parameters=(zooplankton_assimilation=1.0, zooplankton_excretion_fraction=0.0),
     )
-    @test recipe.family === :FrankenLOBSTERLinearParker1993
+    @test recipe.family === :FrankenLOBSTERLinear
     p = linear.runtime.parameters
     @test !hasproperty(p, :grazing_half_saturation)
     @test p.assimilation_matrix == ones(2, 3)

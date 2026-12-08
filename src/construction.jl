@@ -51,7 +51,8 @@ sizes: 6 and 12 μm), and `H` (one size: 0.6 μm).
 Keywords
 --------
 - `size_structure`: a NamedTuple with `phytoplankton`, `zooplankton`, and
-  `bacterioplankton` PFT mappings, with explicit diameter vectors in μm.
+  `bacterioplankton` PFT mappings. Each PFT accepts an explicit diameter vector or
+  a range `(n, min_esd, max_esd, spacing)`.
 - `grazing=:saturating`: preferential grazing; `:linear` selects exact mass-action
   grazing with `linear_grazing_rate` instead of `maximum_predation_rate` and
   `grazing_half_saturation`.
@@ -83,9 +84,8 @@ end
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
-overrides, Parker nitrogen uptake and the grazing formulation (via family identity),
-and sinking configuration. Replay supplies the grid, architecture, and scalar type
-separately.
+overrides, grazing formulation (via family identity), and sinking configuration.
+Replay supplies the grid, architecture, and scalar type separately.
 """
 function construct_plus_recipe(; kwargs...)
     inputs = _construction_inputs(; kwargs...)
@@ -105,7 +105,7 @@ Provide a `grid` when the recipe configures sinking tracers.
 function construct(
     recipe::Construction.ModelRecipe; grid=nothing, arch=nothing, scalar_type=nothing
 )
-    family = if recipe.family === :FrankenLOBSTERLinearParker1993
+    family = if recipe.family === :FrankenLOBSTERLinear
         FrankenLOBSTERFamily(:linear)
     else
         FrankenLOBSTERFamily()
