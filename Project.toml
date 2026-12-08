@@ -6,11 +6,11 @@ version = "0.1.0"
 Agate = "41889b7c-c35c-4f16-abd7-94b299d9fd29"
 
 [sources]
-Agate = {url = "https://github.com/agate-model/Agate.jl", rev = "f61f32745eb93dab3bbd685aeb9007cb8e636314"}
+Agate = {url = "https://github.com/agate-model/Agate.jl", rev = "5b884809fcc6fe0c40eb587f6af700485106cd56"}
 
 [compat]
 julia = "1.10"
-OceanBioME = "0.20, 0.21"
+OceanBioME = "0.21"
 Oceananigans = "0.114, 0.117"
 ForwardDiff = "1"
 Enzyme = "0.13.78"

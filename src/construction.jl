@@ -40,7 +40,7 @@ end
 Construct a size-structured phytoplankton, zooplankton, and heterotrophic bacterioplankton
 community for composition with OceanBioME's `LOBSTER` nutrient and detritus model.
 The returned `Agate.Integrations.NPDPlankton` wraps the compiled Agate runtime, while
-OceanBioME manages nutrient (`NO₃`, `NH₄`), and dissolved organic matter (`DOM`), 
+OceanBioME manages nutrient (`NO₃`, `NH₄`), and dissolved organic matter (`DOM`),
 and small and large particulate organic matter (`sPOM`, `bPOM`).
 
 The light-attenuation model supplies `PAR`.
@@ -60,7 +60,9 @@ Keywords
   `(maximum_growth_rate=(P_1=1e-5,),)` override). Shared physiological grazing
   fractions are `zooplankton_assimilation`, `zooplankton_excretion_fraction` and
   `ammonium_fraction_of_zooplankton_excretion`; net yield and waste fractions
-  are derived from these inputs.
+  are derived from these inputs. Parker (1993) nitrate inhibition and Monod
+  ammonium uptake share `ammonia_half_saturation`; both nitrogen half-saturation
+  parameters must be positive.
 - `settings=(;)`: model-level conversion-factor overrides. The defaults are
   `chlorophyll_ratio=1.31` and `carbon_ratio=6.56`.
 - `grid=nothing`: Oceananigans grid; required when configuring `sinking_tracers`.
@@ -82,8 +84,8 @@ end
 Construct FrankenLOBSTER with the same keywords as `construct` and return its
 `ModelRecipe`.
 The recipe records canonical PFT realization, biological parameter and model-setting
-overrides, grazing formulation (via family identity), and sinking configuration. Replay supplies the grid, architecture, and scalar
-type separately.
+overrides, grazing formulation (via family identity), and sinking configuration.
+Replay supplies the grid, architecture, and scalar type separately.
 """
 function construct_plus_recipe(; kwargs...)
     inputs = _construction_inputs(; kwargs...)

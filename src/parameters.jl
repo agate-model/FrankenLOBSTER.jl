@@ -85,7 +85,7 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
     )
     diameter_default(value) = DiameterIndexedVectorDefault(value; default=0)
 
-    # FrankenLOBSTER combines size-dependent traits with Monod light and LOBSTER nutrient responses.
+    # FrankenLOBSTER combines size-dependent traits with Monod light and Parker (1993) nitrogen uptake.
     # Continuous Follett/Blackledge growth scaling, with K_N proportional to growth * V^0.37.
     maximum_growth = split_law(1.2066 / day, 0.28, -0.10)
     nitrate_affinity = split_law(0.028154, 0.65, 0.27)
@@ -104,7 +104,6 @@ function parameter_definitions(family::FrankenLOBSTERFamily)
         maximum_growth_rate=Parameter(diameter_default(maximum_growth)),
         nitrate_half_saturation=Parameter(diameter_default(nitrate_affinity)),
         ammonia_half_saturation=Parameter(diameter_default(ammonia_affinity)),
-        nitrate_ammonia_inhibition=Parameter(3.0),
         light_half_saturation=Parameter(33.0),
         temperature_q10=Parameter(1.88),
         reference_temperature=Parameter(20.0),

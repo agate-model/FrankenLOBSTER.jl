@@ -2,7 +2,7 @@ using Agate.ModelFamilies: AbstractModelFamily
 using Agate.Components: Plankton, Pool
 using Agate.Processes:
     Growth, Light, Consumption, Mortality, Products,
-    NutrientResponse, Monod, InhibitedMonod, Temperature, Q10, PreferentialGrazing, LinearGrazing,
+    NutrientResponse, Monod, Parker1993, Temperature, Q10, PreferentialGrazing, LinearGrazing,
     HeterotrophicConsumption, LinearMortality, QuadraticMortality
 
 import Agate.ModelFamilies: default_components, default_processes, plankton_roles
@@ -86,8 +86,11 @@ end
 
 const FRANKENLOBSTER_PROCESSES = (
     nitrate_growth_P=_p_growth(:NO₃, NutrientResponse(
-        InhibitedMonod(); resource=:NO₃, inhibitor=:NH₄,
-        bindings=(half_saturation=:nitrate_half_saturation, inhibition=:nitrate_ammonia_inhibition),
+        Parker1993(); resource=:NO₃, inhibitor=:NH₄,
+        bindings=(
+            half_saturation=:nitrate_half_saturation,
+            inhibitor_half_saturation=:ammonia_half_saturation,
+        ),
     )),
     ammonia_growth_P=_p_growth(:NH₄, NutrientResponse(
         Monod(); resource=:NH₄, bindings=(half_saturation=:ammonia_half_saturation,)
