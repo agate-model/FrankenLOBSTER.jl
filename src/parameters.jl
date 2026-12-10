@@ -1,6 +1,7 @@
 import Agate.Parameters:
     parameter_definitions, Parameter, ConstructionParameter, DerivedDefault,
-    DiameterIndexedVectorDefault, BroadcastConsumerAcrossResources, derive_default
+    DiameterIndexedVectorDefault, BroadcastConsumerAcrossResources, derive_default,
+    _prepare_parameter_default
 import Agate.ModelFamilies: ModelSetting, setting_definitions
 
 using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
@@ -65,15 +66,23 @@ struct GrazingAllocation{Destination} end
     p.ammonium_fraction_of_zooplankton_excretion,
 )
 
-function derive_default(::GrazingAllocation{:eta}, _owner, layout, p::NamedTuple)
-    eta = _grazing_weights(p).eta
+# Resolve structural dimensions at construction; the numerical kernels retain
+# only the dimensions needed to realize the grazing parameters.
+function _grazing_kernel(::GrazingAllocation{:eta}, layout)
     nconsumers = length(component_entities(layout, :Z))
     nresources = length(component_entities(layout, :P)) + length(component_entities(layout, :H))
-    return fill(eta, nconsumers, nresources)
+    return p -> fill(_grazing_weights(p).eta, nconsumers, nresources)
 end
 
-function derive_default(::GrazingAllocation{Destination}, _owner, layout, p::NamedTuple) where {Destination}
-    return getproperty(_grazing_weights(p), Destination)
+_grazing_kernel(::GrazingAllocation{Destination}, _layout) where {Destination} =
+    p -> getproperty(_grazing_weights(p), Destination)
+
+function derive_default(allocation::GrazingAllocation, _owner, layout, p::NamedTuple)
+    return _grazing_kernel(allocation, layout)(p)
+end
+
+function _prepare_parameter_default(allocation::GrazingAllocation, _owner, layout, _parameter)
+    return _grazing_kernel(allocation, layout)
 end
 
 """LOBSTER3-like defaults expressed through Agate size-trait machinery."""
