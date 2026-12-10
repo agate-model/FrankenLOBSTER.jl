@@ -37,15 +37,12 @@ const _CONTROLLED = (
     bacterioplankton_mortality_rate=(H_1=0.0,),
 )
 
-function _controlled(; parameters=(;), grazing=:saturating, kP=0.0, nitrification_rate=0.0)
+function _controlled(; parameters=(;), grazing=:saturating, kP=0.0, kD=0.0, nitrification_rate=0.0)
     rate = grazing === :linear ? (linear_grazing_rate=0.0,) : (maximum_predation_rate=0.0,)
-    plankton = FrankenLOBSTER.construct(;
+    plankton, detritus = FrankenLOBSTER.construct(;
         grid=_GRID, grazing, parameters=merge(_CONTROLLED, rate, parameters), open_bottom=false,
-    )
-    detritus = DissolvedParticulate(
-        _GRID; dissolved_remineralisation_rate=0.0,
-        particulate_remineralisation_rate=(kP, kP), dissolved_fraction_of_remineralisation=(1.0, 1.0),
-        particulate_waste_partitioning=(0.5, 0.5), sinking_speeds=(0.0, 0.0), open_bottom=false,
+        detritus_parameters=(dissolved_remineralisation_rate=kD,
+            particulate_remineralisation_rate=(kP, kP), sinking_speeds=(0.0, 0.0)),
     )
     return LOBSTER(
         _GRID; plankton, nutrients=Nutrients(; nitrogen=NitrateAmmonia(; nitrification_rate)),
@@ -66,10 +63,19 @@ end
         phytoplankton_linear_mortality_rate=1e-6, phytoplankton_linear_mortality_q10=(nano_1=1.5,),
     )
     settings = (chlorophyll_ratio=1.5,)
-    plankton, recipe = FrankenLOBSTER.construct_plus_recipe(;
-        grid, scalar_type=Float32, size_structure, parameters, settings,
+    detritus_parameters = (dissolved_remineralisation_rate=2f-6,
+        particulate_remineralisation_rate=(3e-6, 4e-6), sinking_speeds=(1e-4, 2e-4),
+        particulate_waste_partitioning=(0.25, 0.75), dissolved_fraction_of_remineralisation=(0.2, 0.8))
+    components, recipe = FrankenLOBSTER.construct_plus_recipe(;
+        grid, scalar_type=Float32, size_structure, parameters, settings, detritus_parameters,
         sinking_tracers=(nano_1=0.1f0,), open_bottom=true,
     )
+    (; plankton, detritus) = components
+    @test detritus isa DissolvedParticulate
+    @test detritus.dissolved_remineralisation_rate === 2f-6
+    @test detritus.particulate_remineralisation_rate === (3f-6, 4f-6)
+    @test detritus.dissolved_fraction_of_remineralisation == (0.2f0, 0.8f0)
+    @test detritus.particulate_waste_partitioning == (0.25f0, 0.75f0)
     p = plankton.runtime.parameters
     @test required_biogeochemical_tracers(plankton) ==
           (:nano_1, :pico_1, :meso_1, :micro_1, :heterotroph_1, :heterotroph_2)
@@ -87,7 +93,7 @@ end
     @test !hasproperty(p, :nitrate_ammonia_inhibition)
     @test chlorophyll(plankton, (tracers=(nano_1=_cell(2.0), pico_1=_cell(1.0)),))[1] ≈ 4.5
 
-    bgc = LOBSTER(grid; plankton)
+    bgc = LOBSTER(grid; components...)
     npd = bgc.underlying_biogeochemistry
     @test all(t -> t in required_biogeochemical_tracers(bgc), (:NO₃, :NH₄, :DOM, :sPOM, :bPOM, :T))
     sinking = biogeochemical_drift_velocity(plankton, Val(:nano_1)).w
@@ -96,23 +102,33 @@ end
     @test any(v -> v < 0, Array(interior(sinking)))
     @test biogeochemical_drift_velocity(npd, Val(:pico_1)).w == ZeroField()
 
-    @test recipe.family === :FrankenLOBSTER
-    @test recipe.setting_overrides == settings
+    @test recipe.plankton.family === :FrankenLOBSTER
+    @test recipe.plankton.setting_overrides == settings
     mktemp() do path, io
         close(io)
-        Agate.Construction.export_recipe(path, recipe)
-        decoded = Agate.Construction.import_recipe(path)
+        FrankenLOBSTER.export_recipe(path, recipe)
+        decoded = FrankenLOBSTER.import_recipe(path)
         @test decoded == recipe
         replayed = FrankenLOBSTER.construct(decoded; grid, scalar_type=Float32)
-        @test (replayed.runtime.parameters, replayed.settings) == (p, plankton.settings)
+        @test (replayed.plankton.runtime.parameters, replayed.plankton.settings) == (p, plankton.settings)
+        for name in keys(recipe.detritus_parameters)
+            name === :sinking_speeds && continue # speeds are realized as fields
+            @test getproperty(replayed.detritus, name) == getproperty(detritus, name)
+        end
+        for (tracer, velocity) in zip((:sPOM, :bPOM), replayed.detritus.sinking_velocities)
+            w = Array(interior(biogeochemical_drift_velocity(bgc, Val(tracer)).w))
+            @test any(<(0), w)
+            @test w == Array(interior(velocity.w))
+        end
     end
+    r = recipe.plankton
     wrong_family = Agate.Construction.ModelRecipe(
-        :Other, recipe.plankton_pfts, recipe.parameter_overrides, recipe.setting_overrides,
-        recipe.sinking_tracers, recipe.open_bottom,
+        :Other, r.plankton_pfts, r.parameter_overrides, r.setting_overrides,
+        r.sinking_tracers, r.open_bottom,
     )
-    @test_throws r"Recipe family" FrankenLOBSTER.construct(wrong_family)
+    @test_throws r"Recipe family" FrankenLOBSTER.construct_plankton(wrong_family)
 
-    linear, recipe = FrankenLOBSTER.construct_plus_recipe(;
+    linear, recipe = FrankenLOBSTER.construct_plankton_plus_recipe(;
         grazing=:linear, scalar_type=Float64,
         parameters=(zooplankton_assimilation=1.0, zooplankton_excretion_fraction=0.0),
     )
@@ -121,13 +137,27 @@ end
     @test !hasproperty(p, :grazing_half_saturation)
     @test p.assimilation_matrix == ones(2, 3)
     @test iszero(p.grazing_waste_dom_fraction) && iszero(p.grazing_waste_ammonium_fraction)
-    @test FrankenLOBSTER.construct(recipe; scalar_type=Float64).runtime.parameters == p
-    @test_throws ArgumentError FrankenLOBSTER.construct(; grazing=:unsupported)
+    @test FrankenLOBSTER.construct_plankton(recipe; scalar_type=Float64).runtime.parameters == p
+    @test_throws ArgumentError FrankenLOBSTER.construct_plankton(; grazing=:unsupported)
     for parameters in ((nitrate_ammonia_inhibition=3.0,), (nitrate_half_saturation=0.0,),
                        (ammonia_half_saturation=0.0,), (grazing_q10=0.0,),
                        (phytoplankton_linear_mortality_rate=-1.0,), (zooplankton_assimilation=1.1,),
                        (assimilation_matrix=0.5,))
-        @test_throws ArgumentError FrankenLOBSTER.construct(; parameters)
+        @test_throws ArgumentError FrankenLOBSTER.construct_plankton(; parameters)
+    end
+end
+
+@testset "FrankenLOBSTER detritus defaults" begin
+    detritus = FrankenLOBSTER.construct_detritus(; grid=_GRID)
+    @test detritus.dissolved_remineralisation_rate * 86400 ≈ 0.1
+    @test collect(detritus.particulate_remineralisation_rate) .* 86400 ≈ [0.12, 0.12]
+    @test detritus.dissolved_fraction_of_remineralisation == (1, 1)
+    @test detritus.particulate_waste_partitioning == (0.5, 0.5)
+    for detritus_parameters in ((dissolved_remineralisation_rate=-1.0,),
+                                 (particulate_waste_partitioning=(0.1, 0.1),),
+                                 (dissolved_fraction_of_remineralisation=(1.0, 1.1),),
+                                 (typo=1.0,))
+        @test_throws ArgumentError FrankenLOBSTER.construct_detritus(; grid=_GRID, detritus_parameters)
     end
 end
 
@@ -158,7 +188,7 @@ end
         phytoplankton=(P=diameters,), zooplankton=(Z=[6.0, 12.0],),
         bacterioplankton=(H=[0.6, 1.2],),
     )
-    p = FrankenLOBSTER.construct(; size_structure, scalar_type=Float64).runtime.parameters
+    p = FrankenLOBSTER.construct_plankton(; size_structure, scalar_type=Float64).runtime.parameters
     V = (π / 6) .* diameters.^3
     V₀ = V[3]
     growth = 1.2066 .* min.(V, V₀).^0.28 .* max.(V ./ V₀, 1.0).^(-0.10)
@@ -169,7 +199,7 @@ end
 
     # Changing the uptake and half-saturation allometric prefactors preserves
     # their size dependence and the existing derived consumer-resource matrix.
-    scaled = FrankenLOBSTER.construct(; size_structure, scalar_type=Float64, parameters=(
+    scaled = FrankenLOBSTER.construct_plankton(; size_structure, scalar_type=Float64, parameters=(
         bacterial_maximum_uptake_rate=AllometricParam(
             PowerLaw(); prefactor=2 * 1.836 / 86400, exponent=0.28,
         ),
@@ -282,7 +312,7 @@ end
 end
 
 @testset "FrankenLOBSTER closed nitrogen budget" begin
-    bgc = _controlled(; kP=0.1, nitrification_rate=0.03, parameters=(
+    bgc = _controlled(; kP=0.1, kD=0.2, nitrification_rate=0.03, parameters=(
         maximum_predation_rate=(Z_1=1.0, Z_2=0.5),
         phytoplankton_mortality_rate=(P_1=0.01, P_2=0.02),
         zooplankton_mortality_rate=(Z_1=0.01, Z_2=0.02),
@@ -306,6 +336,12 @@ end
     nitrogen_tracers = (:NO₃, :NH₄, :DOM, :sPOM, :bPOM, :P_1, :P_2, :Z_1, :Z_2, :H_1)
     aux = (PAR=_cell(1.0),)
     fluxes(t=0.0) = map(tracer -> bgc(1, 1, 1, _GRID, Val(tracer), (; time=t), state, aux), nitrogen_tracers)
+    organic = _fields(; DOM=2.0, sPOM=1.0, bPOM=3.0)
+    for T in (5.0, 25.0)
+        organic.T[1, 1, 1] = T
+        @test [bgc(1, 1, 1, _GRID, Val(t), (; time=0.0), organic, aux)
+               for t in (:DOM, :NH₄, :sPOM, :bPOM)] ≈ [0.0, 0.4, -0.1, -0.3] atol=1e-12
+    end
     initial_fluxes = fluxes()
     @test all(isfinite, initial_fluxes)
     @test sum(initial_fluxes) ≈ 0.0 atol=1e-12

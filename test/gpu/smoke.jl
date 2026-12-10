@@ -2,7 +2,7 @@ using FrankenLOBSTER
 using CUDA
 using Test
 using OceanBioME: PrescribedPhotosyntheticallyActiveRadiation
-using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER, DissolvedParticulate
+using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
 using Oceananigans: RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!
 using Oceananigans.Architectures: GPU, array_type
 using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
@@ -23,7 +23,7 @@ using Oceananigans.Grids: Periodic, Bounded
         )
         # Sinking through the composed OceanBioME NPD model.
         franken_sinking_rate = 0.2f0 / 86400f0
-        plankton = FrankenLOBSTER.construct(;
+        plankton, detritus = FrankenLOBSTER.construct(;
             grid, scalar_type=Float32,
             parameters=(bacterial_uptake_q10=1.5, grazing_q10=1.5,
                         phytoplankton_mortality_q10=1.5,
@@ -46,11 +46,6 @@ using Oceananigans.Grids: Periodic, Bounded
         franken_clock = Clock(; time=zero(grid))
         franken_PAR = FunctionField{Center,Center,Center}(
             gpu_smoke_PAR, grid; clock=franken_clock
-        )
-        detritus = DissolvedParticulate(grid;
-            dissolved_remineralisation_rate=0f0,
-            dissolved_fraction_of_remineralisation=(1f0, 1f0),
-            particulate_waste_partitioning=(0.5f0, 0.5f0),
         )
         franken_bgc = LOBSTER(
             grid; plankton, detritus,
