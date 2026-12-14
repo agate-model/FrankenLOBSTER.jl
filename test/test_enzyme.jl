@@ -16,14 +16,11 @@ function _weighted_grazing_traits(tau, parameter_map, weights)
 end
 
 @testset "FrankenLOBSTER gradients" begin
-    family = FrankenLOBSTER.FrankenLOBSTERFamily()
-    traits = Agate.Construction.active_traits(
-        family; scalar_type=Float64,
-        plankton_pfts=Agate.Construction.plankton_realization(family, FrankenLOBSTER.DEFAULT_SIZE_STRUCTURE),
-        trait_selection=(zooplankton_assimilation=true, zooplankton_excretion_fraction=true,
-                         ammonium_fraction_of_zooplankton_excretion=true),
+    bgc = FrankenLOBSTER.construct_plankton(; scalar_type=Float64).runtime
+    traits = Agate.Runtime.active_parameters(
+        bgc; zooplankton_assimilation=true, zooplankton_excretion_fraction=true,
+        ammonium_fraction_of_zooplankton_excretion=true,
     )
-    bgc = traits.bgc
     active = Agate.Runtime.active_parameters(
         bgc; maximum_growth_rate=(:P_1,), ammonia_half_saturation=(:P_1,)
     )
@@ -54,8 +51,8 @@ end
     # The same construction also supplies the independent feeding traits.
     tau = copy(traits.values)
     f = traits.parameter_map
-    @test f(tau) == Agate.Construction.realize_trait_parameters(traits, tau) == traits.active_parameters.values
-    @test length(traits.active_parameters) == 8 # six net yields and two waste fractions
+    @test f(tau) == Agate.Runtime.realize_parameters(traits, tau) == traits.runtime_parameters.values
+    @test length(traits.runtime_parameters) == 8 # six net yields and two waste fractions
     weights = collect(range(1.0, 2.0; length=8))
     h = 1e-5
     fd = map(eachindex(tau)) do i
@@ -67,7 +64,7 @@ end
     end
     # Independent reference derivative of the normalized allocation. Use the
     # labels to select the weights, irrespective of the runtime parameter order.
-    labels = traits.active_parameters.labels
+    labels = traits.runtime_parameters.labels
     eta_weight = sum(
         w for (label, w) in zip(labels, weights) if startswith(label, "assimilation_matrix[")
     )

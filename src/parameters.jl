@@ -1,7 +1,7 @@
 import Agate.Parameters:
     parameter_definitions, Parameter, ConstructionParameter, DerivedDefault,
     DiameterIndexedVectorDefault, BroadcastConsumerAcrossResources, derive_default,
-    _prepare_parameter_default
+    prepare_default
 import Agate.ModelFamilies: ModelSetting, setting_definitions
 
 using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
@@ -81,7 +81,7 @@ function derive_default(allocation::GrazingAllocation, _owner, layout, p::NamedT
     return _grazing_kernel(allocation, layout)(p)
 end
 
-function _prepare_parameter_default(allocation::GrazingAllocation, _owner, layout, _parameter)
+function prepare_default(allocation::GrazingAllocation, _owner, layout, _parameter)
     return _grazing_kernel(allocation, layout)
 end
 

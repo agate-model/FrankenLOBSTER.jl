@@ -7,6 +7,9 @@ Agate = "41889b7c-c35c-4f16-abd7-94b299d9fd29"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 OceanBioME = "a49af516-9db8-4be4-be45-1dad61c5a376"
 
+[sources]
+Agate = {url = "https://github.com/agate-model/Agate.jl", rev = "9e4308be3d8fe90329129522b6d032717ffab021"}
+
 [compat]
 Agate = "0.19"
 JSON = "1"

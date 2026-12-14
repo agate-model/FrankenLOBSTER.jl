@@ -16,8 +16,17 @@ size-dependent nitrate and ammonium half-saturations remain configurable.
 
 ## Usage
 
-FrankenLOBSTER uses the registered Agate 0.19 release and OceanBioME 0.21.
-Instantiate a checkout with `julia --project=. -e 'using Pkg; Pkg.instantiate()'`.
+This checkout uses the Agate revision pinned in `Project.toml` and OceanBioME 0.21.
+From the repository root, run the following setup in `julia --project=.` before loading the model.
+
+```julia
+using Pkg, TOML
+if VERSION < v"1.11"
+    source = TOML.parsefile("Project.toml")["sources"]["Agate"]
+    Pkg.add(url=source["url"], rev=source["rev"])
+end
+Pkg.instantiate()
+```
 
 ```julia
 using FrankenLOBSTER

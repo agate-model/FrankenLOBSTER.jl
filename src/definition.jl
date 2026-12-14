@@ -5,7 +5,7 @@ using Agate.Processes:
     NutrientResponse, Monod, Parker1993, Temperature, Q10, PreferentialGrazing, LinearGrazing,
     HeterotrophicConsumption, LinearMortality, QuadraticMortality
 
-import Agate.ModelFamilies: default_components, default_processes, plankton_roles
+import Agate.ModelFamilies: component_definitions, process_definitions, plankton_roles
 import Agate.Construction: family_id
 
 struct FrankenLOBSTERFamily{Grazing} <: AbstractModelFamily end
@@ -40,7 +40,7 @@ const FRANKENLOBSTER_COMPONENTS = (
     Z=_nitrogen_plankton(DEFAULT_SIZE_STRUCTURE.zooplankton.Z),
     H=_nitrogen_plankton(DEFAULT_SIZE_STRUCTURE.bacterioplankton.H),
 )
-default_components(::FrankenLOBSTERFamily) = FRANKENLOBSTER_COMPONENTS
+component_definitions(::FrankenLOBSTERFamily) = FRANKENLOBSTER_COMPONENTS
 
 _temperature_factor(axis, q10) = Temperature(
     Q10(axis); driver=:T, bindings=(; q10, reference_temperature=:reference_temperature),
@@ -135,8 +135,8 @@ const FRANKENLOBSTER_PROCESSES = (
     ),
 )
 
-default_processes(::FrankenLOBSTERFamily{:saturating}) = FRANKENLOBSTER_PROCESSES
-default_processes(::FrankenLOBSTERFamily{:linear}) = merge(
+process_definitions(::FrankenLOBSTERFamily{:saturating}) = FRANKENLOBSTER_PROCESSES
+process_definitions(::FrankenLOBSTERFamily{:linear}) = merge(
     FRANKENLOBSTER_PROCESSES,
     (grazing_Z_on_living=_grazing(LinearGrazing(), (rate=:linear_grazing_rate,)),),
 )
