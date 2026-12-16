@@ -31,5 +31,5 @@ jobs:
                 Pkg.add(url=source["url"], rev=source["rev"])
             end
             Pkg.instantiate()
-            Pkg.test()
+            Pkg.test(julia_args=["--compile=min"])
           '
