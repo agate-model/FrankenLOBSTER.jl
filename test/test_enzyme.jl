@@ -16,57 +16,86 @@ function _weighted_grazing_traits(tau, parameter_map, weights)
 end
 
 @testset "FrankenLOBSTER gradients" begin
-    bgc = FrankenLOBSTER.construct_plankton(; scalar_type=Float64).runtime
+    bgc = FrankenLOBSTER.construct_plankton(; scalar_type = Float64).runtime
     traits = Agate.Runtime.active_parameters(
-        bgc; zooplankton_assimilation=true, zooplankton_excretion_fraction=true,
-        ammonium_fraction_of_zooplankton_excretion=true,
+        bgc;
+        zooplankton_assimilation = true,
+        zooplankton_excretion_fraction = true,
+        ammonium_fraction_of_zooplankton_excretion = true,
     )
     active = Agate.Runtime.active_parameters(
-        bgc; maximum_growth_rate=(:P_1,), ammonia_half_saturation=(:P_1,)
+        bgc;
+        maximum_growth_rate = (:P_1,),
+        ammonia_half_saturation = (:P_1,),
     )
     state = (
-        NO₃=0.01, NH₄=0.005, DOM=0.1,
-        solid_waste=0.0, inorganic_waste=0.0, dissolved_waste=0.0,
-        P_1=0.02, P_2=0.01, Z_1=0.005, Z_2=0.005, H_1=0.01,
+        NO₃ = 0.01,
+        NH₄ = 0.005,
+        DOM = 0.1,
+        solid_waste = 0.0,
+        inorganic_waste = 0.0,
+        dissolved_waste = 0.0,
+        P_1 = 0.02,
+        P_2 = 0.01,
+        Z_1 = 0.005,
+        Z_2 = 0.005,
+        H_1 = 0.01,
     )
-    drivers = (; PAR=100.0, T=20.0)
+    drivers = (; PAR = 100.0, T = 20.0)
     args = (
-        0.0, 0.0, 0.0, 0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
         (getproperty(state, name) for name in required_biogeochemical_tracers(bgc))...,
-        (getproperty(drivers, name) for name in required_biogeochemical_auxiliary_fields(bgc))...,
+        (
+            getproperty(drivers, name) for
+            name in required_biogeochemical_auxiliary_fields(bgc)
+        )...,
     )
-    diagnostic(p) = Agate.Runtime.parameterized(
-        bgc, p; active_parameters=active
-    )(Val(:P_1), args...)
+    diagnostic(p) =
+        Agate.Runtime.parameterized(bgc, p; active_parameters = active)(Val(:P_1), args...)
 
     p0 = copy(active.values)
     gradient = zeros(length(p0))
     Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse), Enzyme.Const(diagnostic),
-        Enzyme.Active, Enzyme.Duplicated(p0, gradient),
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+        Enzyme.Const(diagnostic),
+        Enzyme.Active,
+        Enzyme.Duplicated(p0, gradient),
     )
     @test all(isfinite, gradient) && gradient[1] > 0 && gradient[2] < 0
-    @test isapprox(gradient, ForwardDiff.gradient(diagnostic, p0); rtol=1e-5, atol=1e-10)
+    @test isapprox(
+        gradient,
+        ForwardDiff.gradient(diagnostic, p0);
+        rtol = 1e-5,
+        atol = 1e-10,
+    )
 
     # The same construction also supplies the independent feeding traits.
     tau = copy(traits.values)
     f = traits.parameter_map
-    @test f(tau) == Agate.Runtime.realize_parameters(traits, tau) == traits.runtime_parameters.values
+    @test f(tau) ==
+          Agate.Runtime.realize_parameters(traits, tau) ==
+          traits.runtime_parameters.values
     @test length(traits.runtime_parameters) == 8 # six net yields and two waste fractions
-    weights = collect(range(1.0, 2.0; length=8))
+    weights = collect(range(1.0, 2.0; length = 8))
     h = 1e-5
     fd = map(eachindex(tau)) do i
         plus, minus = copy(tau), copy(tau)
         plus[i] += h
         minus[i] -= h
-        (_weighted_grazing_traits(plus, f, weights) -
-         _weighted_grazing_traits(minus, f, weights)) / (2h)
+        (
+            _weighted_grazing_traits(plus, f, weights) -
+            _weighted_grazing_traits(minus, f, weights)
+        ) / (2h)
     end
     # Independent reference derivative of the normalized allocation. Use the
     # labels to select the weights, irrespective of the runtime parameter order.
     labels = traits.runtime_parameters.labels
     eta_weight = sum(
-        w for (label, w) in zip(labels, weights) if startswith(label, "assimilation_matrix[")
+        w for
+        (label, w) in zip(labels, weights) if startswith(label, "assimilation_matrix[")
     )
     dom_weight = weights[findfirst(==("grazing_waste_dom_fraction"), labels)]
     ammonium_weight = weights[findfirst(==("grazing_waste_ammonium_fraction"), labels)]
@@ -86,9 +115,12 @@ end
     else
         gradient = zeros(length(tau))
         Enzyme.autodiff(
-            Enzyme.set_runtime_activity(Enzyme.Reverse), Enzyme.Const(_weighted_grazing_traits),
-            Enzyme.Active, Enzyme.Duplicated(copy(tau), gradient),
-            Enzyme.Const(f), Enzyme.Const(weights),
+            Enzyme.set_runtime_activity(Enzyme.Reverse),
+            Enzyme.Const(_weighted_grazing_traits),
+            Enzyme.Active,
+            Enzyme.Duplicated(copy(tau), gradient),
+            Enzyme.Const(f),
+            Enzyme.Const(weights),
         )
         @test gradient ≈ fd rtol=1e-5 atol=1e-8
     end
